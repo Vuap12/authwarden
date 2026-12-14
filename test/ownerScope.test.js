@@ -759,6 +759,11 @@ test('an early response that carries a value copied out of the object comes befo
   assert.deepEqual(await auth003Severity(lines('const dto = toDto(order);', 'dto')), ['r.js:2:HIGH']);
   // A copy of a copy.
   assert.deepEqual(await auth003Severity(lines('const pdf = order.pdfUrl; const link = signUrl(pdf);', '{ link }')), ['r.js:2:HIGH']);
+  // A spread copy: the three dots in front of the name are not a member access.
+  assert.deepEqual(await auth003Severity(lines('const data = { ...order };', 'data')), ['r.js:2:HIGH']);
+  assert.deepEqual(await auth003Severity(lines('const data = { ...order.dataValues };', 'data')), ['r.js:2:HIGH']);
+  assert.deepEqual(await auth003Severity(lines('const data = [...order.items];', '{ data }')), ['r.js:2:HIGH']);
+  assert.deepEqual(await auth003Severity(lines('const format = req.query.format;', '{ ...order, format }')), ['r.js:2:HIGH']);
 
   const fastapi = await auth003Severity({
     'main.py': [
@@ -792,6 +797,21 @@ test('values copied out of the object do not leak when the response does not car
     ].join('\n')
   });
   assert.deepEqual(unrelated, []);
+
+  // A field of the same name on another object is not the object.
+  const member = await auth003Severity({
+    'r.js': [
+      "router.get('/orders/:id', requireAuth, async (req, res) => {",
+      '  const order = await Order.findOne({ where: { id: req.params.id } });',
+      '  const data = { ...cart.order };',
+      "  if (req.query.format === 'cart') return res.json(data);",
+      '  if (order.userId !== req.user.id) return res.sendStatus(404);',
+      '  res.json(order);',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(member, []);
 
   // Gated on a value copied from the object: public by design, like post.isPublic.
   const gated = await auth003Severity({

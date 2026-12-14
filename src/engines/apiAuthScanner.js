@@ -1774,7 +1774,9 @@ export function scanApiAuth(file, ctx = {}) {
     // Names that carry the object: the lookup variable and anything copied out of it afterwards
     // (const pdf = order.pdfUrl, const { pdfUrl } = order, const dto = toDto(order)).
     const names = new Set(v && !/^(?:return|await|if|else)$/.test(v) ? [v] : []);
-    const nameRe = (ns) => new RegExp(`(?<![\\w$.])(?:${[...ns].map(n => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`);
+    // A name after one dot is a field of something else (cart.order); after a spread's three dots
+    // (const data = { ...order }) it is the object itself.
+    const nameRe = (ns) => new RegExp(`(?:(?<=(?<![\\w$.])\\.\\.\\.)|(?<![\\w$.]))(?:${[...ns].map(n => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`);
     let varRe = names.size ? nameRe(names) : null;
     for (let k = 0; k < after.length; k++) {
       if (OWNER_EVIDENCE.test(after[k])) return { ok: true };
