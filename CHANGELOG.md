@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.2
+
+### Fixed
+- AUTH-003 follows values copied out of the looked-up object to an early response. `const pdf = order.pdfUrl` followed by `if (req.query.format === 'pdf') return res.json({ pdf })` above the ownership check was not reported, because the response did not name `order`. A field copy, a destructure (`const { pdfUrl } = order`), a call (`const dto = toDto(order)`) and copies of those now carry the object; a response gated on such a value (`const { isPublic } = post; if (isPublic) ...`) is still public by design. (Reported by Sunnatulla E. in a comment on the Medium write-up.)
+
 ## 1.15.1
 
 ### Fixed
