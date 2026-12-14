@@ -1771,11 +1771,24 @@ export function scanApiAuth(file, ctx = {}) {
     const lookupLine = skel[i] || '';
     const v = (lookupLine.match(/\b(?:const|let|var|val)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?!=)/) ||
       lookupLine.match(/^\s*(?:[\w<>\[\],.?]+\s+)?([A-Za-z_]\w*)\s*(?::[^=]+)?=(?!=)/) || [])[1];
-    const varRe = v && !/^(?:return|await|if|else)$/.test(v) ? new RegExp(`(?<![\\w$.])${v.replace(/\$/g, '\\$')}(?![\\w$])`) : null;
+    // Names that carry the object: the lookup variable and anything copied out of it afterwards
+    // (const pdf = order.pdfUrl, const { pdfUrl } = order, const dto = toDto(order)).
+    const names = new Set(v && !/^(?:return|await|if|else)$/.test(v) ? [v] : []);
+    const nameRe = (ns) => new RegExp(`(?<![\\w$.])(?:${[...ns].map(n => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`);
+    let varRe = names.size ? nameRe(names) : null;
     for (let k = 0; k < after.length; k++) {
       if (OWNER_EVIDENCE.test(after[k])) return { ok: true };
       if (!varRe) continue;
       const raw = skel[end + 1 + k] || '';
+      for (const stmt of raw.split(';')) {
+        const assign = stmt.match(/^\s*(?:(?:const|let|var|val)\s+|[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*|\{[^}=]*\}|\[[^\]=]*\])\s*(?::[^=]+)?=(?![=>])(.*)$/);
+        if (!assign || !varRe.test(assign[2])) continue;
+        const before = names.size;
+        for (const n of assign[1].match(/[A-Za-z_$][\w$]*/g) || []) {
+          if (!NOT_A_NAME.test(n)) names.add(n);
+        }
+        if (names.size !== before) varRe = nameRe(names);
+      }
       for (const re of RESPONSE_TAIL) {
         const m = raw.match(re);
         if (!m) continue;

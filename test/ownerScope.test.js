@@ -739,6 +739,76 @@ test('an early response gated on the object itself is public by design', async (
   assert.deepEqual(pub, []);
 });
 
+// Reported by Sunnatulla E. on Medium: a field copied out first (const pdf = order.pdfUrl) and
+// sent back early still leaks the order.
+test('an early response that carries a value copied out of the object comes before the owner check', async () => {
+  const lines = (copy, send) => ({
+    'r.js': [
+      "router.get('/orders/:id', requireAuth, async (req, res) => {",
+      '  const order = await Order.findOne({ where: { id: req.params.id } });',
+      `  ${copy}`,
+      `  if (req.query.format === 'pdf') return res.json(${send});`,
+      '  if (order.userId !== req.user.id) return res.sendStatus(404);',
+      '  res.json(order);',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(await auth003Severity(lines('const pdf = order.pdfUrl;', '{ pdf }')), ['r.js:2:HIGH']);
+  assert.deepEqual(await auth003Severity(lines('const { pdfUrl, total } = order;', '{ pdfUrl }')), ['r.js:2:HIGH']);
+  assert.deepEqual(await auth003Severity(lines('const dto = toDto(order);', 'dto')), ['r.js:2:HIGH']);
+  // A copy of a copy.
+  assert.deepEqual(await auth003Severity(lines('const pdf = order.pdfUrl; const link = signUrl(pdf);', '{ link }')), ['r.js:2:HIGH']);
+
+  const fastapi = await auth003Severity({
+    'main.py': [
+      '@app.get("/orders/{id}")',
+      'def read_order(id: int, fmt: str = "", user=Depends(get_current_user)):',
+      '    order = db.query(Order).filter(Order.id == id).first()',
+      '    pdf = order.pdf_url',
+      '    if fmt == "pdf":',
+      '        return {"pdf": pdf}',
+      '    if order.owner_id != user.id:',
+      '        raise HTTPException(404)',
+      '    return order',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(fastapi, ['main.py:3:HIGH']);
+});
+
+test('values copied out of the object do not leak when the response does not carry them', async () => {
+  const unrelated = await auth003Severity({
+    'r.js': [
+      "router.get('/orders/:id', requireAuth, async (req, res) => {",
+      '  const order = await Order.findOne({ where: { id: req.params.id } });',
+      '  const pdf = order.pdfUrl;',
+      "  const format = req.query.format || 'json';",
+      "  if (format === 'none') return res.json({ format });",
+      '  if (order.userId !== req.user.id) return res.sendStatus(404);',
+      '  res.json({ pdf });',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(unrelated, []);
+
+  // Gated on a value copied from the object: public by design, like post.isPublic.
+  const gated = await auth003Severity({
+    'r.js': [
+      "router.get('/posts/:id', requireAuth, async (req, res) => {",
+      '  const post = await Post.findByPk(req.params.id);',
+      '  const { isPublic } = post;',
+      '  if (isPublic) return res.json(post);',
+      '  if (post.userId !== req.user.id) return res.sendStatus(404);',
+      '  res.json(post);',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(gated, []);
+});
+
 test('a lookup written inside a string is not code', async () => {
   const demo = await auth003Severity({
     'catalog.js': [
