@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.3
+
+### Fixed
+- AUTH-003 follows a spread copy of the looked-up object to an early response. `const data = { ...order }` (or `{ ...order.dataValues }`) followed by `return res.json(data)` above the ownership check was not reported, because a name right after a dot was read as a field of another object. A name after a spread's three dots now counts as the object, also inside the response itself (`res.json({ ...order, format })`); a field of the same name on another object (`{ ...cart.order }`) still does not. (Reported by Sunnatulla E. in a comment on the Medium write-up.)
+
 ## 1.15.2
 
 ### Fixed
