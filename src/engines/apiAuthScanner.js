@@ -55,6 +55,8 @@ const RATE_LIMIT_SIGNALS = [
 ];
 
 const JS_ROUTE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+// Per scanned project: request body keys the server fills in from the caller's identity.
+const serverSetBodyKeysMemo = new WeakMap();
 
 
 /**
@@ -1716,12 +1718,41 @@ export function scanApiAuth(file, ctx = {}) {
     }
     return [from, to];
   };
+  // `tenantId: req.headers['x-tenant']`, `userId: req.query.userId`, `Invoice.tenant_id == request.headers[...]`
+  const SCOPE_FROM_REQUEST = /\b(?:user_?id|tenant_?id|owner_?id|org_?id|account_?id)\b\s*(?::|={2,3})\s*(?:req|request|ctx(?:\s*\.\s*request)?|c\s*\.\s*req)\s*\.\s*(?:params|query|body|headers|cookies|args|form|json|GET|POST|get|header)\b(?:\s*\.\s*\w+|\s*\[[^\]\n]*\]|\s*\([^)\n]*\))*/gi;
+  // Body keys the server fills in from the caller's identity before the handler runs
+  // (Juice Shop's appendUserId: req.body.UserId = tokenMap[jwtFrom(req)].data.id): `UserId: req.body.UserId`
+  // is then the caller's own id, not a value they chose.
+  const serverSetBodyKeys = () => {
+    if (!project?.filesByRel) return new Set();
+    if (serverSetBodyKeysMemo.has(project)) return serverSetBodyKeysMemo.get(project);
+    const keys = new Set();
+    for (const [, other] of project.filesByRel) {
+      if (!JS_ROUTE_EXTS.has(other.ext)) continue;
+      const otherCode = getCode(other);
+      if (!otherCode || !otherCode.includes('.body.')) continue;
+      for (const m of otherCode.matchAll(/\b(?:req|request)\s*\.\s*body\s*\.\s*(\w+)\s*=(?!=)([^;\n]*)/g)) {
+        if (/token|jwt|user|auth|session|claims|identity/i.test(m[2]) && !new RegExp(`\\bbody\\s*\\.\\s*${m[1]}\\b`).test(m[2])) keys.add(m[1]);
+      }
+    }
+    serverSetBodyKeysMemo.set(project, keys);
+    return keys;
+  };
+  const scopeFromRequest = (text) => {
+    const set = serverSetBodyKeys();
+    return text.replace(SCOPE_FROM_REQUEST, (m) => {
+      const key = (m.match(/\bbody\s*\.\s*(\w+)\s*$/) || [])[1];
+      return key && set.has(key) ? m : ' ';
+    });
+  };
   const OWNER_EVIDENCE = /user_id|userId|tenant_id|tenantId|owner_id|ownerId|org_id|accountId|req\.user|current_user|User\.FindFirst|ClaimsPrincipal|User\.Identity/i;
   // Text that mentions an owner word without checking ownership: the client-supplied key itself
   // (req.params.userId), a route path ('/users/:userId', "/users/{user_id}"), a log line, or a
   // dependency that only authenticates (Depends(get_current_user)). Removed before the test.
   const NOT_OWNER_EVIDENCE = [
     /^.*\b(?:console|log|logger|logging)\s*\.\s*\w+\s*\(.*$/gm,
+    // An owner key whose value the caller chooses (tenantId: req.headers['x-tenant']) scopes nothing.
+    scopeFromRequest,
     /\b(?:req|request|ctx|c\.req)\s*\.\s*(?:params|query|body)\s*(?:\.\s*\w+|\[[^\]\n]*\])/g,
     /\bparams\s*\.\s*\w+/g,
     /\/(?::\w+|\{\w+\}|<(?:\w+:)?\w+>)/g,
@@ -1742,7 +1773,7 @@ export function scanApiAuth(file, ctx = {}) {
     }
     return out;
   };
-  const withoutNonEvidence = (text) => NOT_OWNER_EVIDENCE.reduce((t, re) => t.replace(re, ' '), withoutRenderArgs(text));
+  const withoutNonEvidence = (text) => NOT_OWNER_EVIDENCE.reduce((t, re) => typeof re === 'function' ? re(t) : t.replace(re, ' '), withoutRenderArgs(text));
   const hasOwnerEvidence = (text) => OWNER_EVIDENCE.test(withoutNonEvidence(text));
   // A response that may carry the object: what follows `return`, or the arguments of res.json(...).
   const RESPONSE_TAIL = [
@@ -1983,6 +2014,20 @@ export function scanApiAuth(file, ctx = {}) {
     calledWithIdentityMemo.set(name, verdict);
     return verdict;
   };
+  // A lookup keyed by another id taken from the route: a parent (OrderItem.findAll({ where: { orderId:
+  // req.params.id } })), a user (where: { userId: req.params.userId }) or a Mongo _id. Only route
+  // params count (a body captchaId is not a record someone owns). Case-sensitive, so a field like
+  // `paid` is not read as an id.
+  const PARENT_LOOKUP = /\.(?:find(?:All|One|Many|First)?|findAndCountAll|count|delete(?:Many|One)?|destroy|update(?:Many)?)\s*\(\s*\{\s*(?:where\s*:\s*\{\s*)?['"]?(?:_id|[a-z]\w*Id|[a-z]\w*_id)['"]?\s*:\s*(?:req|request|ctx)\s*\.\s*params\b/;
+  // The whole request body handed to a write: create(req.body), update({ ...req.body }),
+  // Model.update(req.body, { where }), Object.assign(row, req.body), Prisma's data: req.body.
+  const MASS_ASSIGNMENT = [
+    /(?:\.create|\.update|\.insert)\s*\(\s*(?:\{\s*\.\.\.\s*)?(?:req\.body|request\.body)\s*(?:\}\s*)?[,)]/i,
+    /(?:\.create|\.update|\.insert)\s*\(\s*params\s*\)/i,
+    /\.set\s*\(\s*(?:req|request)\.body\s*\)/,
+    /\bObject\.assign\s*\(\s*[\w$.]+\s*,\s*(?:\{\s*\.\.\.\s*)?(?:req|request)\.body\s*[,)}]/,
+    /\.(?:create|update|upsert|insert)\w*\s*\(.*\bdata\s*:\s*(?:\{\s*\.\.\.\s*)?(?:req|request)\.body\s*[,}]/
+  ];
   for (let i = 0; i < lines.length; i++) {
     const line = codeLines[i] || '';
     const rawLine = lines[i];
@@ -1995,7 +2040,8 @@ export function scanApiAuth(file, ctx = {}) {
     const probe = /\.\w+\s*\(\s*\{?\s*$/.test(line)
       ? [line, ...codeLines.slice(i + 1, i + 4)].map(l => (l || '').trim()).join(' ')
       : line;
-    if (/\.(?:findById(?:And(?:Update|Delete|Remove))?|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.(?:find(?:Unique|First|One|All)?(?:OrThrow)?|delete|update|destroy)\s*\(\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.update\s*\([^;\n]*?,\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.(?:deleteOne|updateOne|update|remove|findOneAndUpdate|findOneAndDelete|findOneAndRemove)\s*\(\s*\{\s*_id\s*:\s*(?:req|request|ctx)\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)/i.test(probe)) {
+    if (/\.(?:findById(?:And(?:Update|Delete|Remove))?|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.(?:find(?:Unique|First|One|All)?(?:OrThrow)?|delete|update|destroy)\s*\(\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.update\s*\([^;\n]*?,\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.(?:deleteOne|updateOne|update|remove|findOneAndUpdate|findOneAndDelete|findOneAndRemove)\s*\(\s*\{\s*_id\s*:\s*(?:req|request|ctx)\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)/i.test(probe) ||
+        PARENT_LOOKUP.test(probe)) {
       // Lookup keyed by the caller's own identity is not an object reference from the client
       const keyedByCaller = /\(\s*(?:req\.user|request\.user|loggedInUser|currentUser|authenticatedUser|authUser|session\.user)\b[\w.?]*\s*[,)]/.test(probe) ||
         /\.(?:findById|findByPk)\s*\(\s*user\??\.id\s*[,)]/.test(probe) ||
@@ -2015,6 +2061,7 @@ export function scanApiAuth(file, ctx = {}) {
         // Load-then-check through a helper: the callers here check ownership, so this is a hint
         // to confirm callers elsewhere do too, not a missing check.
         const callers = ownerCheckedCallers(i);
+        const requestScope = probe.match(new RegExp(SCOPE_FROM_REQUEST.source, 'i'));
         findings.push({
           ruleId: 'AUTH-003',
           severity: callers ? 'LOW' : 'HIGH',
@@ -2026,7 +2073,9 @@ export function scanApiAuth(file, ctx = {}) {
             ? `Helper queries an object by identifier without an ownership filter. ${callers.length > 1 ? `Its callers in this file (lines ${callers.join(', ')}) check` : `Its caller in this file (line ${callers[0]}) checks`} ownership after the lookup; make sure every other caller does too.`
             : ownerCheck.check
               ? `The handler sends the object back (line ${ownerCheck.leak}) before its ownership check (line ${ownerCheck.check}), so any caller can read it through that early response.`
-              : 'Database query queries an object directly by identifier without validating ownership against the authenticated user/tenant session.',
+              : requestScope
+                ? `The query is scoped by \`${requestScope[0].split(/\s*(?::|={2,3})\s*/)[0].replace(/^.*\./, '')}\`, but its value comes from the request, so the caller chooses whose records they read. Take it from the verified identity (token claims or the server session).`
+                : 'Database query queries an object directly by identifier without validating ownership against the authenticated user/tenant session.',
           remediation: callers
             ? 'Keep the owner check at every call site, or move it into the helper: findOne({ where: { id, userId } }).'
             : ownerCheck.check
@@ -2040,7 +2089,7 @@ export function scanApiAuth(file, ctx = {}) {
     if (!/^\s*(?:description|hypothesis|message|summary|detail|doc|comment|prompt|title)\w*\s*[:=]/i.test(line) &&
         !/^\s*['"`]/.test(line) &&
         !line.trim().startsWith('//') && !line.trim().startsWith('*') &&
-        /(?:\.create|\.update|\.insert)\s*\(\s*(?:req\.body|request\.body|params)\s*\)/i.test(line)) {
+        MASS_ASSIGNMENT.some(re => re.test(line))) {
       findings.push({
         ruleId: 'AUTH-005',
         severity: 'MEDIUM',
