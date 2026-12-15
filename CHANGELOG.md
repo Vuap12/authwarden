@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.0
+
+### Fixed
+- AUTH-003 no longer counts a scope whose value the caller chooses as an ownership check. `where: { id, tenantId: req.headers['x-tenant'] }`, `userId: req.query.userId`, `ownerId: req.body.ownerId` and `Invoice.tenant_id == request.headers["x-tenant"]` (FastAPI / SQLAlchemy) were reported as protected; the finding now says the scope value comes from the request. A body key that the project fills in from the token before the handler runs (`req.body.UserId = tokenMap[jwtFrom(req)].data.id`) still counts as the caller's own id.
+- AUTH-003 reports lookups keyed by a parent id from the route: `OrderItem.findAll({ where: { orderId: req.params.id } })` on `/orders/:id/items`, `where: { userId: req.params.userId }`, `Comment.find({ postId: req.params.postId })` and Mongo `findOne({ _id: req.params.id })`. A parent checked earlier in the same handler still covers the lookup.
+- AUTH-005 (mass assignment) catches the whole request body spread or merged into a write: `update({ ...req.body })`, `Model.update(req.body, { where })`, `Object.assign(row, req.body)`, `row.set(req.body)` and Prisma's `data: req.body`. Picked fields are not reported.
+
+(Reported by OBSIDIAN Studio in a comment on the dev.to write-up.)
+
 ## 1.15.3
 
 ### Fixed

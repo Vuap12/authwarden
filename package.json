@@ -1,6 +1,6 @@
 {
   "name": "authwarden-cli",
-  "version": "1.15.3",
+  "version": "1.16.0",
   "description": "Zero-dependency static scanner for missing authorization in web API routes (Next.js, Express, Fastify, FastAPI, Flask, ASP.NET Core, Spring), with secret, dependency and MCP config checks.",
   "main": "src/index.js",
   "exports": "./src/index.js",
