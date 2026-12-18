@@ -57,6 +57,11 @@ const RATE_LIMIT_SIGNALS = [
 const JS_ROUTE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
 // Per scanned project: request body keys the server fills in from the caller's identity.
 const serverSetBodyKeysMemo = new WeakMap();
+// Server Action arguments named like an owner key: the caller sends them, so they identify nobody.
+const ACTION_OWNER_PARAM = /^(?:user_?id|tenant_?id|owner_?id|org_?id|account_?id|author_?id|member_?id|customer_?id)$/i;
+// The verified identity on a line: session.user.id, auth.userId, claims.sub, currentUser.id, verifySession().
+// A line comparing an argument with one of these (if (userId !== session.user.id)) is a real check.
+const VERIFIED_IDENTITY = /\b(?:session|auth|claims|token|jwt|currentUser|viewer|me)\s*\??\.\s*(?:user\s*\??\.\s*)?(?:id|userId|user_id|sub|tenantId|orgId|accountId)\b|\b(?:verifySession|getSession|getServerSession|auth|currentUser|getUser|requireUser)\s*\(\s*\)/;
 
 
 /**
@@ -529,6 +534,9 @@ export function scanApiAuth(file, ctx = {}) {
       recordRoute({
         method, path: routeUrl, line: lineNo, framework: 'Next.js',
         auth: hasAuth ? 'protected' : isUnknown ? 'unknown' : 'unprotected',
+        // Next.js does not treat Proxy (middleware) as an authorization boundary: a route whose only
+        // check is there is open to any request that gets past it.
+        ...(hasAuth && !inHandler ? { proxyOnly: true } : {}),
         evidence: inHandler ? 'auth check in handler'
           : hasAuth ? `middleware (${mw.file})`
           : isUnknown ? `middleware (${mw.file}): ${mw.reason}`
@@ -662,6 +670,7 @@ export function scanApiAuth(file, ctx = {}) {
         recordRoute({
           method, path: routeUrl, line: lineNo, framework: 'Next.js Pages Router',
           auth: methodAuth ? 'protected' : isUnknown ? 'unknown' : 'unprotected',
+          ...(hasAuth && !inHandler ? { proxyOnly: true } : {}),
           evidence: inHandler ? (wrapped ? 'auth wrapper on handler' : 'auth check in handler')
             : hasAuth ? `middleware (${mw.file})`
             : viaDelegate ? `auth check in ${viaDelegate}`
@@ -701,12 +710,18 @@ export function scanApiAuth(file, ctx = {}) {
     }
   }
 
+  // Owner-named parameters of each Server Action ({ from, to, names }, 0-based lines of the body).
+  // The caller picks every argument, so `if (post.authorId !== userId)` with userId an argument
+  // checks nothing.
+  const actionOwnerParams = [];
   // 2. Next.js Server Actions ('use server')
   if (JS_ROUTE_EXTS.has(file.ext) && /(?:^|[\n;{])\s*['"]use server['"]/.test(code)) {
     // export async function x() {} | export const x = async () => {} | export const x = client.action(async () => {})
     const actions = [];
     for (const m of skeleton.matchAll(/\bexport\s+async\s+function\s+([a-zA-Z0-9_$]+)\s*\(/g)) {
-      actions.push({ name: m[1], index: m.index, body: bodyAfterParams(m.index + m[0].length - 1) });
+      const open = m.index + m[0].length - 1;
+      const body = bodyAfterParams(open);
+      actions.push({ name: m[1], index: m.index, body, params: skeleton.slice(open, body ? body[0] : open) });
     }
     for (const m of skeleton.matchAll(/\bexport\s+const\s+([a-zA-Z0-9_$]+)\s*(?::[^=]+)?=\s*/g)) {
       const after = m.index + m[0].length;
@@ -720,6 +735,7 @@ export function scanApiAuth(file, ctx = {}) {
       actions.push({
         name: m[1], index: m.index,
         body: brace !== -1 && brace < end ? balancedRange(skeleton, brace) : null,
+        params: init.slice(0, arrow),
         wrapped: isAuthName(chain) && !NON_ENFORCING.test(code.slice(after, after + arrow))
       });
     }
@@ -730,6 +746,10 @@ export function scanApiAuth(file, ctx = {}) {
       const body = act.body;
       const bodySkel = body ? skeleton.slice(body[0], body[1] + 1) : '';
 
+      if (body) {
+        const names = [...new Set((act.params || '').match(/[A-Za-z_$][\w$]*/g) || [])].filter(n => ACTION_OWNER_PARAM.test(n));
+        if (names.length) actionOwnerParams.push({ sig: lineOf(code, act.index) - 1, from: lineOf(code, body[0]) - 1, to: lineOf(code, body[1]) - 1, names });
+      }
       const hasMutation = /\bprisma\.|\bdb\.|\bquery\s*\(|delete|update|create|insert/i.test(bodySkel);
       const hasAuth = Boolean(act.wrapped) || (body ? bodyHasAuth(body[0], body[1]) : false);
 
@@ -1791,12 +1811,32 @@ export function scanApiAuth(file, ctx = {}) {
    * gated on the object's own state (`if (post.isPublic) return res.json(post)`).
    * Returns { ok, leak, check } with 1-based lines of the early response and the late check.
    */
+  /** Owner-named arguments of the Server Action whose body holds line i, or null. */
+  const actionArgsAt = (i) => actionOwnerParams.find(a => i >= a.from && i <= a.to) || null;
+  /**
+   * Blanks uses of caller-chosen Server Action arguments in lines `first`.. of the text, except on a
+   * line that compares them with the verified identity. `where: { id, authorId: userId }` then
+   * scopes nothing. In the signature every mention goes (userId: string); in the body an object
+   * key keeps its name ({ userId: session.user.id }).
+   */
+  const withoutActionArgs = (text, action, first) => {
+    if (!action) return text;
+    const names = action.names.map(n => n.replace(/\$/g, '\\$')).join('|');
+    const inBody = new RegExp(`(?<![\\w$.])(?:${names})(?![\\w$])(?!\\s*:)`, 'g');
+    const inSig = new RegExp(`(?<![\\w$.])(?:${names})(?![\\w$])`, 'g');
+    return text.split('\n').map((l, k) => {
+      const at = first + k;
+      if (at >= action.sig && at <= action.from) return l.replace(inSig, ' ');
+      return VERIFIED_IDENTITY.test(l) ? l : l.replace(inBody, ' ');
+    }).join('\n');
+  };
   const ownerCheckAt = (i) => {
     const [from, to] = ownerRange(i);
+    const args = actionArgsAt(i);
     let end = i;
     for (let depth = parenDepth(codeLines[i] || ''); depth > 0 && end + 1 < Math.min(to, i + 8); ) depth += parenDepth(codeLines[++end] || '');
-    if (hasOwnerEvidence(codeLines.slice(from, end + 1).join('\n'))) return { ok: true };
-    const after = withoutNonEvidence(codeLines.slice(end + 1, to).join('\n')).split('\n');
+    if (hasOwnerEvidence(withoutActionArgs(codeLines.slice(from, end + 1).join('\n'), args, from))) return { ok: true };
+    const after = withoutNonEvidence(withoutActionArgs(codeLines.slice(end + 1, to).join('\n'), args, end + 1)).split('\n');
     // Names and responses are read from the skeleton, so text inside strings is never one.
     const skel = getSkeletonLines(file);
     const lookupLine = skel[i] || '';
@@ -2062,6 +2102,12 @@ export function scanApiAuth(file, ctx = {}) {
         // to confirm callers elsewhere do too, not a missing check.
         const callers = ownerCheckedCallers(i);
         const requestScope = probe.match(new RegExp(SCOPE_FROM_REQUEST.source, 'i'));
+        // An owner check that only passes on a Server Action argument: name that argument.
+        const action = !callers && !ownerCheck.check ? actionArgsAt(i) : null;
+        const [wFrom, wTo] = ownerRange(i);
+        const actionArg = action && hasOwnerEvidence(codeLines.slice(wFrom, wTo).join('\n'))
+          ? action.names.find(n => new RegExp(`(?<![\\w$.])${n.replace(/\$/g, '\\$')}(?![\\w$])`).test(codeLines.slice(Math.max(wFrom, action.from), wTo).join('\n')))
+          : null;
         findings.push({
           ruleId: 'AUTH-003',
           severity: callers ? 'LOW' : 'HIGH',
@@ -2073,6 +2119,8 @@ export function scanApiAuth(file, ctx = {}) {
             ? `Helper queries an object by identifier without an ownership filter. ${callers.length > 1 ? `Its callers in this file (lines ${callers.join(', ')}) check` : `Its caller in this file (line ${callers[0]}) checks`} ownership after the lookup; make sure every other caller does too.`
             : ownerCheck.check
               ? `The handler sends the object back (line ${ownerCheck.leak}) before its ownership check (line ${ownerCheck.check}), so any caller can read it through that early response.`
+              : actionArg
+                ? `The ownership check uses \`${actionArg}\`, an argument of this Server Action. The caller sends every argument, so they choose whose record this is. Take the user from the session instead (const { userId } = await verifySession()).`
               : requestScope
                 ? `The query is scoped by \`${requestScope[0].split(/\s*(?::|={2,3})\s*/)[0].replace(/^.*\./, '')}\`, but its value comes from the request, so the caller chooses whose records they read. Take it from the verified identity (token claims or the server session).`
                 : 'Database query queries an object directly by identifier without validating ownership against the authenticated user/tenant session.',

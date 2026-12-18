@@ -249,7 +249,7 @@ test('unrecognised middleware yields "unknown", and the finding is kept at low c
   const findings = r.findings.filter(f => f.ruleId === 'AUTH-001');
   assert.equal(findings.length, 2);
   assert.equal(findings.find(f => /export/.test(f.title)).confidence, 'LOW');
-  assert.deepEqual(r.stats.routes, { total: 2, protected: 0, unprotected: 1, unknown: 1 });
+  assert.deepEqual(r.stats.routes, { total: 2, protected: 0, unprotected: 1, unknown: 1, proxyOnly: 0 });
 });
 
 test('authIdentifiers lets a project name its own auth middleware', async () => {

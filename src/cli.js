@@ -319,21 +319,27 @@ function printRoutes(scanResult, options) {
   }
 
   console.log('');
-  console.log(colors.bold(`Route inventory: ${summary.total} route(s), ${summary.protected} protected, ${summary.unprotected} without detected auth, ${summary.unknown || 0} unknown`));
+  const proxyOnly = summary.proxyOnly ? ` (${summary.proxyOnly} by Proxy only)` : '';
+  console.log(colors.bold(`Route inventory: ${summary.total} route(s), ${summary.protected} protected${proxyOnly}, ${summary.unprotected} without detected auth, ${summary.unknown || 0} unknown`));
   console.log(colors.gray('─'.repeat(72)));
   if (routes.length === 0) {
     console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, FastAPI, Flask, ASP.NET Core, Spring).'));
   }
-  const rank = { unprotected: 0, unknown: 1, protected: 2 };
-  const sorted = [...routes].sort((a, b) => (rank[a.auth] - rank[b.auth]) || a.path.localeCompare(b.path));
+  const rank = (r) => r.auth === 'unprotected' ? 0 : r.auth === 'unknown' ? 1 : r.proxyOnly ? 2 : 3;
+  const sorted = [...routes].sort((a, b) => (rank(a) - rank(b)) || a.path.localeCompare(b.path));
   for (const r of sorted) {
-    const status = r.auth === 'protected' ? colors.green('PROTECTED  ') : r.auth === 'unknown' ? colors.cyan('UNKNOWN    ') : colors.yellow('UNPROTECTED');
+    const status = r.proxyOnly ? colors.cyan('PROXY ONLY ')
+      : r.auth === 'protected' ? colors.green('PROTECTED  ') : r.auth === 'unknown' ? colors.cyan('UNKNOWN    ') : colors.yellow('UNPROTECTED');
     console.log(`  ${status} ${colors.bold(r.method.padEnd(7))}${r.path}`);
     console.log(colors.gray(`              ${r.file}:${r.line} · ${r.framework} · ${r.evidence}`));
   }
   console.log('');
   console.log(colors.gray('  "Unprotected" means no auth was detected statically; public endpoints such as login or health checks are expected here.'));
   console.log(colors.gray('  "Unknown" means middleware is present but not recognised as auth; name it under "authIdentifiers" in .authwardenrc.json if it is.'));
+  if (summary.proxyOnly) {
+    console.log(colors.gray('  "Proxy only" means the only check is in Next.js proxy.ts / middleware.ts, which Next.js does not treat as an'));
+    console.log(colors.gray('  authorization boundary: a request that gets past it reaches the handler unchecked. Verify the session in the handler.'));
+  }
   console.log('');
   return 0;
 }

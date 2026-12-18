@@ -198,6 +198,8 @@ Use `--format json` to feed the inventory into a review checklist. Each route ha
 - `unprotected`: no auth was detected. Intentionally public endpoints (login, health checks) appear here too.
 - `unknown`: middleware is present but not recognised as auth, for example a project-specific `security.appendUserId()`. List such names under `authIdentifiers` in `.authwardenrc.json` and they count as auth.
 
+A Next.js route whose only check is in `proxy.ts` / `middleware.ts` is `protected` with `"proxyOnly": true`, and the terminal shows it as `PROXY ONLY`. Next.js does not treat Proxy as an authorization boundary, so a request that gets past it reaches the handler unchecked: verify the session in the handler too. The summary counts these routes under `proxyOnly`.
+
 ---
 
 ## 📊 Comparison with Existing Tools

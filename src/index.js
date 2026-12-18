@@ -405,7 +405,7 @@ export async function runScan(targetPath = '.', options = {}) {
       coverageScorecard,
       suppressed,
       warnings,
-      routes: { total: routes.length, protected: protectedRoutes, unprotected: routes.length - protectedRoutes - unknownRoutes, unknown: unknownRoutes },
+      routes: { total: routes.length, protected: protectedRoutes, unprotected: routes.length - protectedRoutes - unknownRoutes, unknown: unknownRoutes, proxyOnly: routes.filter(r => r.proxyOnly).length },
       ...(osvStatus ? { osv: osvStatus } : {}),
       durationMs
     }

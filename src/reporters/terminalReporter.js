@@ -33,7 +33,7 @@ export function printTerminalReport(scanResult) {
       : ` ${colors.yellow('▲')} OSV.dev lookup failed (${stats.osv.message}); results below use the offline database only`);
   }
   if (stats.routes?.total) {
-    console.log(` ${colors.green('✔')} Routes: ${colors.bold(stats.routes.total)} discovered, ${colors.bold(stats.routes.unprotected)} without detected auth, ${colors.bold(stats.routes.unknown || 0)} unknown ${colors.gray('(run "authwarden routes" for the inventory)')}`);
+    console.log(` ${colors.green('✔')} Routes: ${colors.bold(stats.routes.total)} discovered, ${colors.bold(stats.routes.unprotected)} without detected auth, ${colors.bold(stats.routes.unknown || 0)} unknown${stats.routes.proxyOnly ? `, ${colors.bold(stats.routes.proxyOnly)} protected by Proxy only` : ''} ${colors.gray('(run "authwarden routes" for the inventory)')}`);
   }
 
   if (stats.suppressed && (stats.suppressed.config || stats.suppressed.inline)) {
