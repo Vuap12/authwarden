@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.0
+
+### Added
+- Route inventory marks Next.js routes whose only check is in `proxy.ts` / `middleware.ts` as `PROXY ONLY` (`"proxyOnly": true` in JSON, with a `proxyOnly` count in the summary). Next.js no longer treats Proxy bypasses as vulnerabilities and does not consider Proxy an authorization boundary, so these routes need a check in the handler. They are still counted as `protected`, and no new finding is raised.
+
+### Fixed
+- AUTH-003 no longer counts an ownership check against a Server Action argument. `deletePost(postId, userId)` that loads the post and throws when `post.authorId !== userId` was reported as protected, though the caller sends `userId`; the same goes for `where: { id, authorId: userId }`. The finding now names the argument. A check that compares the argument with the session (`if (userId !== session.userId)`) still counts. (Reported by Sunnatulla E. in a comment on the Medium write-up.)
+
 ## 1.16.0
 
 ### Fixed
