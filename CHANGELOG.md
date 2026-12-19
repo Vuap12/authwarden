@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.1
+
+### Fixed
+- AUTH-003 treats owner values read from a Server Action's input as chosen by the caller, not only owner-named arguments: `formData.get('userId')`, `const { userId } = Object.fromEntries(formData)` in a `useActionState` action, and `input.userId` off a single object argument. (Reported by Sunnatulla E. in a comment on the Medium write-up.)
+- AUTH-003 treats an owner variable assigned from request input as chosen by the caller in any handler: `const userId = req.query.userId`, `const ownerId = req.headers['x-user-id']`, `const { userId } = req.body`, and in a Next.js Route Handler a user id forwarded by Proxy in a header (`(await headers()).get('x-user-id')`). Such a value was counted as an ownership scope. A body key that the project fills in from the token before the handler runs still counts. (Raised by arun rajkumar in a comment on the dev.to write-up.)
+- AUTH-003 reads `deleteMany` and `updateMany` keyed by id as lookups. `deleteMany({ where: { id: postId } })` with no owner scope was not reported at all. (Reported by Sunnatulla E.)
+
 ## 1.17.0
 
 ### Added
