@@ -57,8 +57,59 @@ const RATE_LIMIT_SIGNALS = [
 const JS_ROUTE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
 // Per scanned project: request body keys the server fills in from the caller's identity.
 const serverSetBodyKeysMemo = new WeakMap();
-// Server Action arguments named like an owner key: the caller sends them, so they identify nobody.
-const ACTION_OWNER_PARAM = /^(?:user_?id|tenant_?id|owner_?id|org_?id|account_?id|author_?id|member_?id|customer_?id)$/i;
+// Names of owner keys. A Server Action argument or a variable taken from the request with one of
+// these names is chosen by the caller, so it identifies nobody.
+const OWNER_WORD = 'user_?id|tenant_?id|owner_?id|org_?id|account_?id|author_?id|member_?id|customer_?id';
+const ACTION_OWNER_PARAM = new RegExp(`^(?:${OWNER_WORD})$`, 'i');
+// Request input a handler reads: req.query.x, req.headers[...], request.headers.get(...),
+// (await headers()).get(...) from next/headers, searchParams, route params.
+const REQUEST_INPUT = /\b(?:req|request|ctx(?:\s*\.\s*request)?|c\s*\.\s*req)\s*\.\s*(?:params|query|body|headers|cookies|json|form|formData|get|header)\b|\bheaders\s*\(\s*\)|\bsearchParams\b|\bawait\s+params\b|(?<![\w$.])params\s*\.\s*\w+/;
+/**
+ * Parameter names in a parameter list such as `(postId: string, { a, b: c }: T)` or
+ * `async ({ parsedInput }) `: plain names and the names bound by a destructure.
+ */
+function paramNames(text) {
+  const close = text.lastIndexOf(')');
+  if (close === -1) {
+    const m = text.match(/([A-Za-z_$][\w$]*)\s*$/);
+    return m ? [m[1]] : [];
+  }
+  let depth = 0;
+  let open = -1;
+  for (let k = close; k >= 0; k--) {
+    if (text[k] === ')') depth++;
+    else if (text[k] === '(' && --depth === 0) { open = k; break; }
+  }
+  if (open === -1) return [];
+  const inner = text.slice(open + 1, close);
+  const parts = [];
+  let d = 0;
+  let start = 0;
+  for (let k = 0; k < inner.length; k++) {
+    const ch = inner[k];
+    if ('({[<'.includes(ch)) d++;
+    else if (')}]>'.includes(ch)) d--;
+    else if (ch === ',' && d === 0) { parts.push(inner.slice(start, k)); start = k + 1; }
+  }
+  parts.push(inner.slice(start));
+  const names = [];
+  for (const raw of parts) {
+    const part = raw.trim().replace(/^\.\.\./, '');
+    if (/^[{[]/.test(part)) {
+      let depth2 = 0;
+      let end = part.length;
+      for (let k = 0; k < part.length; k++) {
+        if ('{['.includes(part[k])) depth2++;
+        else if ('}]'.includes(part[k]) && --depth2 === 0) { end = k; break; }
+      }
+      for (const m of part.slice(1, end).matchAll(/([A-Za-z_$][\w$]*)\s*(?=[,}\]=]|$)/g)) names.push(m[1]);
+    } else {
+      const m = part.match(/^([A-Za-z_$][\w$]*)/);
+      if (m) names.push(m[1]);
+    }
+  }
+  return names;
+}
 // The verified identity on a line: session.user.id, auth.userId, claims.sub, currentUser.id, verifySession().
 // A line comparing an argument with one of these (if (userId !== session.user.id)) is a real check.
 const VERIFIED_IDENTITY = /\b(?:session|auth|claims|token|jwt|currentUser|viewer|me)\s*\??\.\s*(?:user\s*\??\.\s*)?(?:id|userId|user_id|sub|tenantId|orgId|accountId)\b|\b(?:verifySession|getSession|getServerSession|auth|currentUser|getUser|requireUser)\s*\(\s*\)/;
@@ -748,7 +799,8 @@ export function scanApiAuth(file, ctx = {}) {
 
       if (body) {
         const names = [...new Set((act.params || '').match(/[A-Za-z_$][\w$]*/g) || [])].filter(n => ACTION_OWNER_PARAM.test(n));
-        if (names.length) actionOwnerParams.push({ sig: lineOf(code, act.index) - 1, from: lineOf(code, body[0]) - 1, to: lineOf(code, body[1]) - 1, names });
+        const params = paramNames(act.params || '');
+        if (names.length || params.length) actionOwnerParams.push({ sig: lineOf(code, act.index) - 1, from: lineOf(code, body[0]) - 1, to: lineOf(code, body[1]) - 1, names, params });
       }
       const hasMutation = /\bprisma\.|\bdb\.|\bquery\s*\(|delete|update|create|insert/i.test(bodySkel);
       const hasAuth = Boolean(act.wrapped) || (body ? bodyHasAuth(body[0], body[1]) : false);
@@ -1739,7 +1791,7 @@ export function scanApiAuth(file, ctx = {}) {
     return [from, to];
   };
   // `tenantId: req.headers['x-tenant']`, `userId: req.query.userId`, `Invoice.tenant_id == request.headers[...]`
-  const SCOPE_FROM_REQUEST = /\b(?:user_?id|tenant_?id|owner_?id|org_?id|account_?id)\b\s*(?::|={2,3})\s*(?:req|request|ctx(?:\s*\.\s*request)?|c\s*\.\s*req)\s*\.\s*(?:params|query|body|headers|cookies|args|form|json|GET|POST|get|header)\b(?:\s*\.\s*\w+|\s*\[[^\]\n]*\]|\s*\([^)\n]*\))*/gi;
+  const SCOPE_FROM_REQUEST = /\b(?:user_?id|tenant_?id|owner_?id|org_?id|account_?id)\b\s*(?::|={2,3})\s*(?:(?:req|request|ctx(?:\s*\.\s*request)?|c\s*\.\s*req)\s*\.\s*(?:params|query|body|headers|cookies|args|form|json|GET|POST|get|header)\b|\(?\s*(?:await\s+)?headers\s*\(\s*\)\s*\)?)(?:\s*\.\s*\w+|\s*\[[^\]\n]*\]|\s*\([^)\n]*\))*/gi;
   // Body keys the server fills in from the caller's identity before the handler runs
   // (Juice Shop's appendUserId: req.body.UserId = tokenMap[jwtFrom(req)].data.id): `UserId: req.body.UserId`
   // is then the caller's own id, not a value they chose.
@@ -1813,30 +1865,85 @@ export function scanApiAuth(file, ctx = {}) {
    */
   /** Owner-named arguments of the Server Action whose body holds line i, or null. */
   const actionArgsAt = (i) => actionOwnerParams.find(a => i >= a.from && i <= a.to) || null;
+  const esc = (n) => n.replace(/\$/g, '\\$');
+  const serverSetKey = (rhs) => {
+    const m = rhs.match(/\bbody\s*\.\s*(\w+)/);
+    return Boolean(m) && serverSetBodyKeys().has(m[1]);
+  };
+  const callerChosenMemo = new Map();
   /**
-   * Blanks uses of caller-chosen Server Action arguments in lines `first`.. of the text, except on a
-   * line that compares them with the verified identity. `where: { id, authorId: userId }` then
-   * scopes nothing. In the signature every mention goes (userId: string); in the body an object
-   * key keeps its name ({ userId: session.user.id }).
+   * Values in the function around line i that the caller chooses: owner-named Server Action
+   * arguments, and variables assigned from an argument or from request input
+   * (const userId = formData.get('userId'), const { userId } = Object.fromEntries(formData),
+   * const ownerId = req.headers['x-user-id']). Returns { owner, all, params, sig, from, source }:
+   * owner-named names, every name so assigned, the action's parameter names, the signature lines,
+   * and where each owner name comes from ('action' or 'request').
    */
-  const withoutActionArgs = (text, action, first) => {
-    if (!action) return text;
-    const names = action.names.map(n => n.replace(/\$/g, '\\$')).join('|');
-    const inBody = new RegExp(`(?<![\\w$.])(?:${names})(?![\\w$])(?!\\s*:)`, 'g');
-    const inSig = new RegExp(`(?<![\\w$.])(?:${names})(?![\\w$])`, 'g');
+  const callerChosenAt = (i) => {
+    const action = actionArgsAt(i);
+    const fn = enclosingFunctionLines(i);
+    const lo = action ? action.from : fn ? fn[0] : Math.max(0, i - 10);
+    const hi = action ? action.to : fn ? fn[1] : i;
+    const key = `${lo}:${hi}`;
+    if (callerChosenMemo.has(key)) return callerChosenMemo.get(key);
+    const source = new Map((action?.names || []).map(n => [n, 'action']));
+    const all = new Set();
+    const params = action?.params || [];
+    const fromParam = params.length ? new RegExp(`(?<![\\w$.])(?:${params.map(esc).join('|')})(?![\\w$])`) : null;
+    for (let k = lo; k <= hi; k++) {
+      for (const m of (codeLines[k] || '').matchAll(/\b(?:const|let|var)\s+(\{[^}=]*\}|\[[^\]=]*\]|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?![=>])([^;]*)/g)) {
+        const rhs = m[2];
+        if (VERIFIED_IDENTITY.test(rhs) || CALLER_IDENTITY.test(rhs)) continue;
+        // A lookup result is the stored row, not the input: const post = await db.post.find(...)
+        if (/\bawait\s+[\w$.]+\s*\.\s*(?:find|get|load|fetch|query|select)\w*\s*\(/i.test(rhs)) continue;
+        const from = fromParam && fromParam.test(rhs) ? 'action'
+          : REQUEST_INPUT.test(rhs) && !serverSetKey(rhs) ? 'request' : null;
+        if (!from) continue;
+        for (const n of m[1].match(/[A-Za-z_$][\w$]*/g) || []) {
+          all.add(n);
+          if (ACTION_OWNER_PARAM.test(n) && !source.has(n)) source.set(n, from);
+        }
+      }
+    }
+    const result = { owner: [...source.keys()], source, all: [...all], params, sig: action ? action.sig : -1, from: action ? action.from : -1 };
+    callerChosenMemo.set(key, result);
+    return result;
+  };
+  /**
+   * Blanks caller-chosen values in lines `first`.. of the text, so `where: { id, authorId: userId }`
+   * with userId an argument scopes nothing. A line that compares them with the verified identity
+   * (if (userId !== session.userId)) is kept. In a Server Action signature every owner word goes
+   * (userId: string, input: { userId: string }).
+   */
+  const withoutCallerChosen = (text, cc, first) => {
+    if (!cc || (!cc.owner.length && !cc.all.length && !cc.params.length)) return text;
+    const reps = [];
+    // An owner key whose value is a caller-chosen name ({ ownerId: userId }) goes as a whole, before
+    // the bare names, or the key would be left behind as evidence.
+    const chosen = [...new Set([...cc.all, ...cc.owner])];
+    if (chosen.length) reps.push(new RegExp(`\\b(?:${OWNER_WORD})\\s*:\\s*(?:${chosen.map(esc).join('|')})(?![\\w$])`, 'gi'));
+    if (cc.owner.length) reps.push(new RegExp(`(?<![\\w$.])(?:${cc.owner.map(esc).join('|')})(?![\\w$])(?!\\s*:)`, 'g'));
+    if (cc.params.length) {
+      const p = cc.params.map(esc).join('|');
+      // input.userId, data?.ownerId, formData.get('userId')
+      reps.push(new RegExp(`(?<![\\w$.])(?:${p})\\s*\\??\\.\\s*(?:${OWNER_WORD})\\b`, 'gi'));
+      reps.push(new RegExp(`(?<![\\w$.])(?:${p})\\s*\\??\\.\\s*get\\s*\\(\\s*['"][^'"\\n]*['"]\\s*\\)`, 'g'));
+    }
+    const ownerWords = new RegExp(`\\b(?:${OWNER_WORD})\\b`, 'gi');
     return text.split('\n').map((l, k) => {
       const at = first + k;
-      if (at >= action.sig && at <= action.from) return l.replace(inSig, ' ');
-      return VERIFIED_IDENTITY.test(l) ? l : l.replace(inBody, ' ');
+      if (cc.sig >= 0 && at >= cc.sig && at <= cc.from) return l.replace(ownerWords, ' ');
+      if (VERIFIED_IDENTITY.test(l) || CALLER_IDENTITY.test(l)) return l;
+      return reps.reduce((t, re) => t.replace(re, ' '), l);
     }).join('\n');
   };
   const ownerCheckAt = (i) => {
     const [from, to] = ownerRange(i);
-    const args = actionArgsAt(i);
+    const args = callerChosenAt(i);
     let end = i;
     for (let depth = parenDepth(codeLines[i] || ''); depth > 0 && end + 1 < Math.min(to, i + 8); ) depth += parenDepth(codeLines[++end] || '');
-    if (hasOwnerEvidence(withoutActionArgs(codeLines.slice(from, end + 1).join('\n'), args, from))) return { ok: true };
-    const after = withoutNonEvidence(withoutActionArgs(codeLines.slice(end + 1, to).join('\n'), args, end + 1)).split('\n');
+    if (hasOwnerEvidence(withoutCallerChosen(codeLines.slice(from, end + 1).join('\n'), args, from))) return { ok: true };
+    const after = withoutNonEvidence(withoutCallerChosen(codeLines.slice(end + 1, to).join('\n'), args, end + 1)).split('\n');
     // Names and responses are read from the skeleton, so text inside strings is never one.
     const skel = getSkeletonLines(file);
     const lookupLine = skel[i] || '';
@@ -2080,7 +2187,7 @@ export function scanApiAuth(file, ctx = {}) {
     const probe = /\.\w+\s*\(\s*\{?\s*$/.test(line)
       ? [line, ...codeLines.slice(i + 1, i + 4)].map(l => (l || '').trim()).join(' ')
       : line;
-    if (/\.(?:findById(?:And(?:Update|Delete|Remove))?|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.(?:find(?:Unique|First|One|All)?(?:OrThrow)?|delete|update|destroy)\s*\(\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.update\s*\([^;\n]*?,\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.(?:deleteOne|updateOne|update|remove|findOneAndUpdate|findOneAndDelete|findOneAndRemove)\s*\(\s*\{\s*_id\s*:\s*(?:req|request|ctx)\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)/i.test(probe) ||
+    if (/\.(?:findById(?:And(?:Update|Delete|Remove))?|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.(?:find(?:Unique|First|One|All)?(?:OrThrow)?|delete(?:Many)?|update(?:Many)?|destroy)\s*\(\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.update\s*\([^;\n]*?,\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.(?:deleteOne|updateOne|update|remove|findOneAndUpdate|findOneAndDelete|findOneAndRemove)\s*\(\s*\{\s*_id\s*:\s*(?:req|request|ctx)\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)/i.test(probe) ||
         PARENT_LOOKUP.test(probe)) {
       // Lookup keyed by the caller's own identity is not an object reference from the client
       const keyedByCaller = /\(\s*(?:req\.user|request\.user|loggedInUser|currentUser|authenticatedUser|authUser|session\.user)\b[\w.?]*\s*[,)]/.test(probe) ||
@@ -2102,12 +2209,15 @@ export function scanApiAuth(file, ctx = {}) {
         // to confirm callers elsewhere do too, not a missing check.
         const callers = ownerCheckedCallers(i);
         const requestScope = probe.match(new RegExp(SCOPE_FROM_REQUEST.source, 'i'));
-        // An owner check that only passes on a Server Action argument: name that argument.
-        const action = !callers && !ownerCheck.check ? actionArgsAt(i) : null;
+        // An owner check that only passes on a caller-chosen value: name that value.
+        const cc = !callers && !ownerCheck.check ? callerChosenAt(i) : null;
         const [wFrom, wTo] = ownerRange(i);
-        const actionArg = action && hasOwnerEvidence(codeLines.slice(wFrom, wTo).join('\n'))
-          ? action.names.find(n => new RegExp(`(?<![\\w$.])${n.replace(/\$/g, '\\$')}(?![\\w$])`).test(codeLines.slice(Math.max(wFrom, action.from), wTo).join('\n')))
+        const wText = codeLines.slice(wFrom, wTo).join('\n');
+        const chosenName = cc && hasOwnerEvidence(wText)
+          ? (cc.owner.find(n => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])(?!\\s*:)`).test(codeLines.slice(Math.max(wFrom, cc.from + 1), wTo).join('\n'))) ||
+            (cc.params.length ? (wText.match(new RegExp(`(?<![\\w$.])(?:${cc.params.map(esc).join('|')})\\s*\\??\\.\\s*(?:${OWNER_WORD})\\b`, 'i')) || [])[0] : null))
           : null;
+        const chosenFrom = chosenName ? (cc.source.get(chosenName) || 'action') : null;
         findings.push({
           ruleId: 'AUTH-003',
           severity: callers ? 'LOW' : 'HIGH',
@@ -2119,8 +2229,10 @@ export function scanApiAuth(file, ctx = {}) {
             ? `Helper queries an object by identifier without an ownership filter. ${callers.length > 1 ? `Its callers in this file (lines ${callers.join(', ')}) check` : `Its caller in this file (line ${callers[0]}) checks`} ownership after the lookup; make sure every other caller does too.`
             : ownerCheck.check
               ? `The handler sends the object back (line ${ownerCheck.leak}) before its ownership check (line ${ownerCheck.check}), so any caller can read it through that early response.`
-              : actionArg
-                ? `The ownership check uses \`${actionArg}\`, an argument of this Server Action. The caller sends every argument, so they choose whose record this is. Take the user from the session instead (const { userId } = await verifySession()).`
+              : chosenName && chosenFrom === 'action'
+                ? `The ownership check uses \`${chosenName.replace(/\s+/g, '')}\`, which comes from the arguments of this Server Action. The caller sends every argument (and every form field), so they choose whose record this is. Take the user from the session instead (const { userId } = await verifySession()).`
+              : chosenName
+                ? `The ownership check uses \`${chosenName}\`, which is read from the request (a header, query, body or route parameter), so the caller chooses whose record this is. Take it from the verified identity (token claims or the server session); if a gateway sets it, make sure clients cannot send it.`
               : requestScope
                 ? `The query is scoped by \`${requestScope[0].split(/\s*(?::|={2,3})\s*/)[0].replace(/^.*\./, '')}\`, but its value comes from the request, so the caller chooses whose records they read. Take it from the verified identity (token claims or the server session).`
                 : 'Database query queries an object directly by identifier without validating ownership against the authenticated user/tenant session.',

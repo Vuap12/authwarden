@@ -71,7 +71,7 @@ test('the finding names the argument', async () => {
     "if (post.authorId !== userId) throw new Error('Forbidden');",
     'return post;'));
   const f = res.findings.find(x => x.ruleId === 'AUTH-003');
-  assert.match(f.description, /`userId`, an argument of this Server Action/);
+  assert.match(f.description, /`userId`, which comes from the arguments of this Server Action/);
 });
 
 test('an owner check against the session stays clean', async () => {
@@ -158,4 +158,111 @@ test('a route that checks the session itself is not proxyOnly', async () => {
   assert.equal(r.auth, 'protected');
   assert.equal(r.proxyOnly, undefined);
   assert.equal(res.stats.routes.proxyOnly, 0);
+});
+
+// Second round from the same reader, on 1.17.0: form fields, a single input object, deleteMany.
+
+test('owner values read from a form or an input object are caller-chosen', async () => {
+  const cases = [
+    action('deletePost(formData: FormData)',
+      'await verifySession();',
+      "const userId = String(formData.get('userId'));",
+      "const post = await db.post.findUnique({ where: { id: String(formData.get('postId')) } });",
+      "if (post.authorId !== userId) throw new Error('Forbidden');",
+      'return post;'),
+    action('deletePost(prevState: unknown, formData: FormData)',
+      'await verifySession();',
+      'const { postId, userId } = Object.fromEntries(formData);',
+      'const post = await db.post.findUnique({ where: { id: String(postId) } });',
+      "if (post.authorId !== userId) return { error: 'Forbidden' };",
+      'return post;'),
+    action('deletePost(input: { postId: string; userId: string })',
+      'await verifySession();',
+      'const post = await db.post.findUnique({ where: { id: input.postId } });',
+      "if (post.authorId !== input.userId) throw new Error('Forbidden');",
+      'return post;'),
+    action('deletePost(formData: FormData)',
+      'await verifySession();',
+      "const post = await db.post.findUnique({ where: { id: String(formData.get('postId')) } });",
+      "if (post.authorId !== formData.get('userId')) throw new Error('Forbidden');",
+      'return post;')
+  ];
+  for (const files of cases) {
+    const got = await idor(files);
+    assert.ok(got.some(g => g.startsWith('app/actions/posts.ts:') && g.endsWith(':HIGH')), JSON.stringify(got) + '\n' + files['app/actions/posts.ts']);
+  }
+});
+
+test('deleteMany and updateMany by id are lookups', async () => {
+  assert.deepEqual(await idor(action('deletePost(postId: string)',
+    'await verifySession();',
+    'await db.post.deleteMany({ where: { id: postId } });')), ['app/actions/posts.ts:7:HIGH']);
+  assert.deepEqual(await idor(action('deletePost(postId: string, userId: string)',
+    'await verifySession();',
+    'await db.post.deleteMany({ where: { id: postId, authorId: userId } });')), ['app/actions/posts.ts:7:HIGH']);
+  assert.deepEqual(await idor(action('renamePost(postId: string, title: string)',
+    'await verifySession();',
+    'await db.post.updateMany({ where: { id: postId }, data: { title } });')), ['app/actions/posts.ts:7:HIGH']);
+  assert.deepEqual(await idor(action('deletePost(postId: string)',
+    'const { userId } = await verifySession();',
+    'await db.post.deleteMany({ where: { id: postId, authorId: userId } });')), []);
+});
+
+test('an owner variable assigned from request input is not a check', async () => {
+  const express = (assign, where) => ({
+    'r.js': [
+      "router.get('/orders/:id', requireAuth, async (req, res) => {",
+      `  ${assign}`,
+      `  const order = await Order.findOne({ where: ${where} });`,
+      '  res.json(order);',
+      '});',
+      ''
+    ].join('\n')
+  });
+  const flagged = [
+    express('const userId = req.query.userId;', '{ id: req.params.id, userId }'),
+    express("const ownerId = req.headers['x-user-id'];", '{ id: req.params.id, ownerId }'),
+    express("const uid = req.get('x-user-id');", '{ id: req.params.id, userId: uid }'),
+    express('const { userId } = req.body;', '{ id: req.params.id, userId }')
+  ];
+  for (const files of flagged) assert.deepEqual(await idor(files), ['r.js:3:HIGH'], files['r.js']);
+  const clean = [
+    express('const userId = req.user.id;', '{ id: req.params.id, userId }'),
+    express('const { userId } = req.auth;', '{ id: req.params.id, userId }')
+  ];
+  for (const files of clean) assert.deepEqual(await idor(files), [], files['r.js']);
+});
+
+test('a user id forwarded in a header to a Next.js Route Handler is not a check', async () => {
+  const res = await scan({
+    'package.json': '{"dependencies":{"next":"16.5.2"}}',
+    'app/api/invoices/[id]/route.ts': [
+      "import { headers } from 'next/headers';",
+      "import { db } from '@/lib/db';",
+      'export async function GET(req, { params }) {',
+      "  const userId = (await headers()).get('x-user-id');",
+      '  const { id } = await params;',
+      '  return Response.json(await db.invoice.findFirst({ where: { id, ownerId: userId } }));',
+      '}',
+      ''
+    ].join('\n')
+  });
+  const f = res.findings.filter(x => x.ruleId === 'AUTH-003');
+  assert.equal(f.length, 1);
+  assert.match(f[0].description, /`userId`, which is read from the request/);
+});
+
+test('a server-set body key assigned to a variable still counts', async () => {
+  const got = await idor({
+    'insecurity.js': 'exports.appendUserId = () => (req, res, next) => { req.body.UserId = tokenMap[jwtFrom(req)].data.id; next(); };\n',
+    'r.js': [
+      "router.get('/orders/:id', requireAuth, async (req, res) => {",
+      '  const UserId = req.body.UserId;',
+      '  const order = await Order.findOne({ where: { id: req.params.id, UserId } });',
+      '  res.json(order);',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(got, []);
 });
