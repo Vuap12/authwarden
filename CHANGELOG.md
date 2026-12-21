@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.2
+
+### Fixed
+- AUTH-003 follows a caller-chosen value through intermediate names. `const data = Schema.parse(Object.fromEntries(formData))` followed by `authorId: data.userId`, and `const parsed = Schema.safeParse(...)` followed by `const { userId } = parsed.data` (the form pattern in the Next.js docs), were counted as an ownership scope. A value checked against the session first still counts. (Reported by Sunnatulla E. in a comment on the Medium write-up.)
+- An owner id unpacked from a verified or decoded token (`jwt.verify(...)`, `security.decode(tmpToken)`) is treated as the caller's identity, not as request input.
+
 ## 1.17.1
 
 ### Fixed
