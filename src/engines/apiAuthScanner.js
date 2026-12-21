@@ -61,6 +61,8 @@ const serverSetBodyKeysMemo = new WeakMap();
 // these names is chosen by the caller, so it identifies nobody.
 const OWNER_WORD = 'user_?id|tenant_?id|owner_?id|org_?id|account_?id|author_?id|member_?id|customer_?id';
 const ACTION_OWNER_PARAM = new RegExp(`^(?:${OWNER_WORD})$`, 'i');
+// Calls that check or unpack a token: jwt.verify(t), security.decode(t), jwtVerify(t), getToken({ req }).
+const TOKEN_IDENTITY_CALL = /\b(?:verify|decode|jwtVerify|jwtDecode|getToken|verifyToken|decodeToken|verifyIdToken|unsealData|unseal)\s*\(/i;
 // Request input a handler reads: req.query.x, req.headers[...], request.headers.get(...),
 // (await headers()).get(...) from next/headers, searchParams, route params.
 const REQUEST_INPUT = /\b(?:req|request|ctx(?:\s*\.\s*request)?|c\s*\.\s*req)\s*\.\s*(?:params|query|body|headers|cookies|json|form|formData|get|header)\b|\bheaders\s*\(\s*\)|\bsearchParams\b|\bawait\s+params\b|(?<![\w$.])params\s*\.\s*\w+/;
@@ -1890,22 +1892,40 @@ export function scanApiAuth(file, ctx = {}) {
     const all = new Set();
     const params = action?.params || [];
     const fromParam = params.length ? new RegExp(`(?<![\\w$.])(?:${params.map(esc).join('|')})(?![\\w$])`) : null;
+    const assigns = [];
     for (let k = lo; k <= hi; k++) {
       for (const m of (codeLines[k] || '').matchAll(/\b(?:const|let|var)\s+(\{[^}=]*\}|\[[^\]=]*\]|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?![=>])([^;]*)/g)) {
         const rhs = m[2];
         if (VERIFIED_IDENTITY.test(rhs) || CALLER_IDENTITY.test(rhs)) continue;
+        // A token that has been verified or decoded yields the caller's identity, even though the
+        // token itself came in with the request: const { userId } = jwt.verify(req.headers.authorization)
+        if (TOKEN_IDENTITY_CALL.test(rhs)) continue;
         // A lookup result is the stored row, not the input: const post = await db.post.find(...)
         if (/\bawait\s+[\w$.]+\s*\.\s*(?:find|get|load|fetch|query|select)\w*\s*\(/i.test(rhs)) continue;
-        const from = fromParam && fromParam.test(rhs) ? 'action'
-          : REQUEST_INPUT.test(rhs) && !serverSetKey(rhs) ? 'request' : null;
+        assigns.push({ lhs: m[1], rhs });
+      }
+    }
+    // Follow the value through intermediate names: const parsed = Schema.safeParse(Object.fromEntries(formData)),
+    // then const { userId } = parsed.data; or const data = Schema.parse(...), then data.userId.
+    const sourceOf = new Map();
+    for (let changed = true, pass = 0; changed && pass < 4; pass++) {
+      changed = false;
+      const viaName = all.size ? new RegExp(`(?<![\\w$.])(?:${[...all].map(esc).join('|')})(?![\\w$])`) : null;
+      for (const a of assigns) {
+        let from = fromParam && fromParam.test(a.rhs) ? 'action'
+          : REQUEST_INPUT.test(a.rhs) && !serverSetKey(a.rhs) ? 'request' : null;
+        if (!from && viaName) {
+          const hit = a.rhs.match(viaName);
+          if (hit) from = sourceOf.get(hit[0]) || 'action';
+        }
         if (!from) continue;
-        for (const n of m[1].match(/[A-Za-z_$][\w$]*/g) || []) {
-          all.add(n);
+        for (const n of a.lhs.match(/[A-Za-z_$][\w$]*/g) || []) {
+          if (!all.has(n)) { all.add(n); sourceOf.set(n, from); changed = true; }
           if (ACTION_OWNER_PARAM.test(n) && !source.has(n)) source.set(n, from);
         }
       }
     }
-    const result = { owner: [...source.keys()], source, all: [...all], params, sig: action ? action.sig : -1, from: action ? action.from : -1 };
+    const result = { owner: [...source.keys()], source, sourceOf, all: [...all], params, sig: action ? action.sig : -1, from: action ? action.from : -1 };
     callerChosenMemo.set(key, result);
     return result;
   };
@@ -1921,12 +1941,13 @@ export function scanApiAuth(file, ctx = {}) {
     // An owner key whose value is a caller-chosen name ({ ownerId: userId }) goes as a whole, before
     // the bare names, or the key would be left behind as evidence.
     const chosen = [...new Set([...cc.all, ...cc.owner])];
-    if (chosen.length) reps.push(new RegExp(`\\b(?:${OWNER_WORD})\\s*:\\s*(?:${chosen.map(esc).join('|')})(?![\\w$])`, 'gi'));
+    if (chosen.length) reps.push(new RegExp(`\\b(?:${OWNER_WORD})\\s*:\\s*(?:${chosen.map(esc).join('|')})(?![\\w$])(?:\\s*\\??\\.\\s*[A-Za-z_$][\\w$]*)*`, 'gi'));
     if (cc.owner.length) reps.push(new RegExp(`(?<![\\w$.])(?:${cc.owner.map(esc).join('|')})(?![\\w$])(?!\\s*:)`, 'g'));
-    if (cc.params.length) {
-      const p = cc.params.map(esc).join('|');
-      // input.userId, data?.ownerId, formData.get('userId')
-      reps.push(new RegExp(`(?<![\\w$.])(?:${p})\\s*\\??\\.\\s*(?:${OWNER_WORD})\\b`, 'gi'));
+    const holders = [...new Set([...cc.params, ...cc.all])];
+    if (holders.length) {
+      const p = holders.map(esc).join('|');
+      // input.userId, data?.ownerId, parsed.data.userId, formData.get('userId')
+      reps.push(new RegExp(`(?<![\\w$.])(?:${p})(?:\\s*\\??\\.\\s*[A-Za-z_$][\\w$]*)*?\\s*\\??\\.\\s*(?:${OWNER_WORD})\\b`, 'gi'));
       reps.push(new RegExp(`(?<![\\w$.])(?:${p})\\s*\\??\\.\\s*get\\s*\\(\\s*['"][^'"\\n]*['"]\\s*\\)`, 'g'));
     }
     const ownerWords = new RegExp(`\\b(?:${OWNER_WORD})\\b`, 'gi');
@@ -2215,9 +2236,9 @@ export function scanApiAuth(file, ctx = {}) {
         const wText = codeLines.slice(wFrom, wTo).join('\n');
         const chosenName = cc && hasOwnerEvidence(wText)
           ? (cc.owner.find(n => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])(?!\\s*:)`).test(codeLines.slice(Math.max(wFrom, cc.from + 1), wTo).join('\n'))) ||
-            (cc.params.length ? (wText.match(new RegExp(`(?<![\\w$.])(?:${cc.params.map(esc).join('|')})\\s*\\??\\.\\s*(?:${OWNER_WORD})\\b`, 'i')) || [])[0] : null))
+            ((cc.params.length || cc.all.length) ? (wText.match(new RegExp(`(?<![\\w$.])(?:${[...new Set([...cc.params, ...cc.all])].map(esc).join('|')})(?:\\s*\\??\\.\\s*[A-Za-z_$][\\w$]*)*?\\s*\\??\\.\\s*(?:${OWNER_WORD})\\b`, 'i')) || [])[0] : null))
           : null;
-        const chosenFrom = chosenName ? (cc.source.get(chosenName) || 'action') : null;
+        const chosenFrom = chosenName ? (cc.source.get(chosenName) || cc.sourceOf.get(chosenName.split(/\s*\??\.\s*/)[0]) || 'action') : null;
         findings.push({
           ruleId: 'AUTH-003',
           severity: callers ? 'LOW' : 'HIGH',

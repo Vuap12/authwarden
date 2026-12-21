@@ -266,3 +266,60 @@ test('a server-set body key assigned to a variable still counts', async () => {
   });
   assert.deepEqual(got, []);
 });
+
+// Third round: the value reaches the query through an intermediate name (zod parse / safeParse).
+
+test('owner values that pass through a parsed object are still caller-chosen', async () => {
+  const zod = (sig, ...body) => {
+    const files = action(sig, ...body);
+    files['app/actions/posts.ts'] = files['app/actions/posts.ts'].replace(
+      "import { db } from '@/lib/db';",
+      "import { db } from '@/lib/db';\nconst Schema = z.object({ postId: z.string(), userId: z.string() });"
+    );
+    return files;
+  };
+  const flagged = [
+    zod('deletePost(formData: FormData)',
+      'await verifySession();',
+      'const data = Schema.parse(Object.fromEntries(formData));',
+      'await db.post.deleteMany({ where: { id: data.postId, authorId: data.userId } });'),
+    zod('deletePost(prev: unknown, formData: FormData)',
+      'await verifySession();',
+      'const parsed = Schema.safeParse(Object.fromEntries(formData));',
+      "if (!parsed.success) return { error: 'invalid' };",
+      'const { postId, userId } = parsed.data;',
+      'await db.post.deleteMany({ where: { id: postId, authorId: userId } });'),
+    zod('deletePost(formData: FormData)',
+      'await verifySession();',
+      'const data = Schema.parse(Object.fromEntries(formData));',
+      'await db.post.deleteMany({ where: { id: data.postId, ownerId: data.userId } });')
+  ];
+  for (const files of flagged) {
+    const got = await idor(files);
+    assert.equal(got.length, 1, JSON.stringify(got) + '\n' + files['app/actions/posts.ts']);
+    assert.match(got[0], /:HIGH$/);
+  }
+  // Checked against the session first: clean.
+  assert.deepEqual(await idor(zod('deletePost(formData: FormData)',
+    'const session = await verifySession();',
+    'const { postId, userId } = Schema.parse(Object.fromEntries(formData));',
+    "if (userId !== session.userId) throw new Error('Forbidden');",
+    'await db.post.deleteMany({ where: { id: postId, authorId: userId } });')), []);
+});
+
+test('an owner id unpacked from a verified token is the caller, not caller input', async () => {
+  const route = (assign) => ({
+    'r.js': [
+      "router.post('/2fa/verify', async (req, res) => {",
+      `  ${assign}`,
+      '  const user = await User.findOne({ where: { id: req.params.id, userId } });',
+      '  res.json(user);',
+      '});',
+      ''
+    ].join('\n')
+  });
+  for (const assign of [
+    'const { userId } = security.verify(req.body.tmpToken) && security.decode(req.body.tmpToken);',
+    "const { userId } = jwt.verify(req.headers.authorization.split(' ')[1], secret);"
+  ]) assert.deepEqual(await idor(route(assign)), [], assign);
+});
