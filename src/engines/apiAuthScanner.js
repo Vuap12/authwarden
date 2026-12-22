@@ -61,8 +61,9 @@ const serverSetBodyKeysMemo = new WeakMap();
 // these names is chosen by the caller, so it identifies nobody.
 const OWNER_WORD = 'user_?id|tenant_?id|owner_?id|org_?id|account_?id|author_?id|member_?id|customer_?id';
 const ACTION_OWNER_PARAM = new RegExp(`^(?:${OWNER_WORD})$`, 'i');
-// Calls that check or unpack a token: jwt.verify(t), security.decode(t), jwtVerify(t), getToken({ req }).
-const TOKEN_IDENTITY_CALL = /\b(?:verify|decode|jwtVerify|jwtDecode|getToken|verifyToken|decodeToken|verifyIdToken|unsealData|unseal)\s*\(/i;
+// Calls that check a token's signature: jwt.verify(t), jwtVerify(t), getToken({ req }), unsealData(...).
+// Decoding alone (jwt.decode, jwtDecode) checks nothing: the caller can write any claim.
+const TOKEN_IDENTITY_CALL = /\b(?:verify|jwtVerify|getToken|verifyToken|verifyIdToken|unsealData|unseal)\s*\(/i;
 // Request input a handler reads: req.query.x, req.headers[...], request.headers.get(...),
 // (await headers()).get(...) from next/headers, searchParams, route params.
 const REQUEST_INPUT = /\b(?:req|request|ctx(?:\s*\.\s*request)?|c\s*\.\s*req)\s*\.\s*(?:params|query|body|headers|cookies|json|form|formData|get|header)\b|\bheaders\s*\(\s*\)|\bsearchParams\b|\bawait\s+params\b|(?<![\w$.])params\s*\.\s*\w+/;
@@ -1940,8 +1941,10 @@ export function scanApiAuth(file, ctx = {}) {
     const reps = [];
     // An owner key whose value is a caller-chosen name ({ ownerId: userId }) goes as a whole, before
     // the bare names, or the key would be left behind as evidence.
-    const chosen = [...new Set([...cc.all, ...cc.owner])];
-    if (chosen.length) reps.push(new RegExp(`\\b(?:${OWNER_WORD})\\s*:\\s*(?:${chosen.map(esc).join('|')})(?![\\w$])(?:\\s*\\??\\.\\s*[A-Za-z_$][\\w$]*)*`, 'gi'));
+    // The value may be a call on such a name, wrapped or not: { userId: formData.get('userId') },
+    // { userId: String(formData.get('userId')) }.
+    const chosen = [...new Set([...cc.all, ...cc.owner, ...cc.params])];
+    if (chosen.length) reps.push(new RegExp(`\\b(?:${OWNER_WORD})\\s*:\\s*(?:[A-Za-z_$][\\w$]*\\s*\\(\\s*)?(?:${chosen.map(esc).join('|')})(?![\\w$])(?:\\s*\\??\\.\\s*[A-Za-z_$][\\w$]*(?:\\s*\\([^)\\n]*\\))?)*`, 'gi'));
     if (cc.owner.length) reps.push(new RegExp(`(?<![\\w$.])(?:${cc.owner.map(esc).join('|')})(?![\\w$])(?!\\s*:)`, 'g'));
     const holders = [...new Set([...cc.params, ...cc.all])];
     if (holders.length) {

@@ -323,3 +323,29 @@ test('an owner id unpacked from a verified token is the caller, not caller input
     "const { userId } = jwt.verify(req.headers.authorization.split(' ')[1], secret);"
   ]) assert.deepEqual(await idor(route(assign)), [], assign);
 });
+
+// Fourth round: decoding a token is not verifying it, and a parsed object built from form fields.
+
+test('a token that is only decoded is caller input; a verified one is the caller', async () => {
+  const jwtAction = (line) => {
+    const files = action('deletePost(postId: string, formData: FormData)',
+      'await verifySession();',
+      line,
+      'await db.post.deleteMany({ where: { id: postId, authorId: userId } });');
+    files['app/actions/posts.ts'] = files['app/actions/posts.ts'].replace("'use server';", "'use server';\nimport jwt from 'jsonwebtoken';");
+    return files;
+  };
+  const decoded = await idor(jwtAction("const { userId } = jwt.decode(String(formData.get('token')));"));
+  assert.equal(decoded.length, 1, JSON.stringify(decoded));
+  assert.deepEqual(await idor(jwtAction("const { userId } = jwt.verify(String(formData.get('token')), process.env.SECRET);")), []);
+});
+
+test('a parsed object built from form fields keeps the owner id caller-chosen', async () => {
+  const files = action('deletePost(postId: string, formData: FormData)',
+    'await verifySession();',
+    "const parsed = Schema.safeParse({ userId: formData.get('userId') });",
+    'if (!parsed.success) return;',
+    'await db.post.deleteMany({ where: { id: postId, authorId: parsed.data.userId } });');
+  const got = await idor(files);
+  assert.equal(got.length, 1, JSON.stringify(got));
+});
