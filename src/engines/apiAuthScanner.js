@@ -61,6 +61,8 @@ const serverSetBodyKeysMemo = new WeakMap();
 // these names is chosen by the caller, so it identifies nobody.
 const OWNER_WORD = 'user_?id|tenant_?id|owner_?id|org_?id|account_?id|author_?id|member_?id|customer_?id';
 const ACTION_OWNER_PARAM = new RegExp(`^(?:${OWNER_WORD})$`, 'i');
+// Words followed by "(" that are not calls to a function of the file.
+const NOT_A_CALLEE = /^(?:if|for|while|switch|catch|function|return|await|new|typeof|async|String|Number|Boolean|Object|Array|JSON|Promise|Error|Date|Math|parseInt|parseFloat)$/;
 // Calls that check a token's signature: jwt.verify(t), jwtVerify(t), getToken({ req }), unsealData(...).
 // Decoding alone (jwt.decode, jwtDecode) checks nothing: the caller can write any claim.
 const TOKEN_IDENTITY_CALL = /\b(?:verify|jwtVerify|getToken|verifyToken|verifyIdToken|unsealData|unseal)\s*\(/i;
@@ -806,12 +808,24 @@ export function scanApiAuth(file, ctx = {}) {
         if (names.length || params.length) actionOwnerParams.push({ sig: lineOf(code, act.index) - 1, from: lineOf(code, body[0]) - 1, to: lineOf(code, body[1]) - 1, names, params });
       }
       const hasMutation = /\bprisma\.|\bdb\.|\bquery\s*\(|delete|update|create|insert/i.test(bodySkel);
-      const hasAuth = Boolean(act.wrapped) || (body ? bodyHasAuth(body[0], body[1]) : false);
+      const ownAuth = Boolean(act.wrapped) || (body ? bodyHasAuth(body[0], body[1]) : false);
+      // A check made in a function of this file that the action calls first counts:
+      // const owner = await currentUserId(), where currentUserId() calls verifySession().
+      let helperAuth = null;
+      if (!ownAuth && body) {
+        for (const c of bodySkel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
+          const name = c[1];
+          if (name === fnName || NOT_A_CALLEE.test(name)) continue;
+          const lf = localFunction(name);
+          if (lf && bodyEnforces(lf.skel, lf.code, extraAuth)) { helperAuth = name; break; }
+        }
+      }
+      const hasAuth = ownAuth || Boolean(helperAuth);
 
       recordRoute({
         method: 'ACTION', path: fnName + '()', line: lineNo, framework: 'Next.js Server Action',
         auth: hasAuth ? 'protected' : 'unprotected',
-        evidence: hasAuth ? 'auth check in action' : 'no auth check found'
+        evidence: helperAuth ? `auth check in ${helperAuth}()` : hasAuth ? 'auth check in action' : 'no auth check found'
       });
 
       if (hasMutation && !hasAuth && !/login|signin|register|signup/i.test(fnName)) {

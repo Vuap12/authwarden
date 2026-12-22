@@ -349,3 +349,39 @@ test('a parsed object built from form fields keeps the owner id caller-chosen', 
   const got = await idor(files);
   assert.equal(got.length, 1, JSON.stringify(got));
 });
+
+// Fifth round: owner ids renamed through helpers, and auth checks made inside a same-file helper.
+
+test('an owner id renamed through a same-file helper is still caller-chosen', async () => {
+  const files = action('deletePost(postId: string, formData: FormData)',
+    'await verifySession();',
+    'const owner = ownerFrom(formData);',
+    'await db.post.deleteMany({ where: { id: postId, authorId: owner } });');
+  files['app/actions/posts.ts'] = files['app/actions/posts.ts'].replace(
+    "import { db } from '@/lib/db';",
+    "import { db } from '@/lib/db';\n\nfunction ownerFrom(form: FormData) {\n  return String(form.get('userId'));\n}"
+  );
+  const got = await idor(files);
+  assert.equal(got.length, 1, JSON.stringify(got) + '\n' + files['app/actions/posts.ts']);
+});
+
+test('an auth check inside a same-file helper protects the action that calls it', async () => {
+  const withHelper = (helperBody) => {
+    const files = action('updateBio(formData: FormData)',
+      'const owner = await currentUserId();',
+      "await db.user.updateMany({ where: { id: owner }, data: { bio: String(formData.get('bio')) } });");
+    files['app/actions/posts.ts'] = files['app/actions/posts.ts'].replace(
+      "import { db } from '@/lib/db';",
+      `import { db } from '@/lib/db';\n\nasync function currentUserId() {\n${helperBody}\n}`
+    );
+    return files;
+  };
+  const checked = await scan(withHelper('  const { userId } = await verifySession();\n  return userId;'));
+  assert.deepEqual(checked.findings.filter(f => f.ruleId === 'AUTH-004'), []);
+  const route = checked.routes.find(r => r.path === 'updateBio()');
+  assert.equal(route.auth, 'protected');
+  assert.match(route.evidence, /currentUserId\(\)/);
+  // A helper that checks nothing does not count.
+  const unchecked = await scan(withHelper("  return 'anonymous';"));
+  assert.equal(unchecked.findings.filter(f => f.ruleId === 'AUTH-004').length, 1);
+});
