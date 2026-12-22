@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.5
+
+### Fixed
+- 1.17.4 regression, a missed finding: a same-file helper that returns `null` without a session (`if (!session) return null`) was counted as an auth check even when the Server Action ignored the result. Such an action is reported as AUTH-004 again. A helper now protects its caller only if it throws or redirects without a session on every path, or if the caller rejects the missing value (`if (!user) throw ...`) or returns the helper's 401 / 403 response. A check behind an option (`skipAuth`), after an early `return null`, inside a `try` that drops the error, or in a call that is not awaited does not count.
+- An auth check made in a helper from another file counts. `const owner = await currentUserId()` with `currentUserId()` imported from `lib/user.ts` was reported as a mutation without auth (AUTH-004, AUTH-002, or AUTH-001 on admin routes). Helpers are followed through relative ES imports, the `@/` and `~/` aliases, barrel files and `cache()`, up to three calls away. This applies to Server Actions, Next.js Route Handlers, Pages Router handlers and inline Express handlers, and the route inventory names the helper and its file: `auth check in currentUserId() (lib/user.ts)`. Helpers loaded with `require()` or imported from a package, including another workspace package, are not followed; list their names in `authIdentifiers`. (Raised by Pascal in a comment on the Medium write-up.)
+
 ## 1.17.4
 
 ### Fixed
