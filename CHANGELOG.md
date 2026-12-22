@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.3
+
+### Fixed
+- AUTH-003 no longer treats a decoded token as the caller's identity. 1.17.2 counted `jwt.decode(...)` like `jwt.verify(...)`, so `const { userId } = jwt.decode(formData.get('token'))` scanned clean, though decoding checks no signature and the caller can write any claim. Only verifying calls (`verify`, `jwtVerify`, `getToken`, `unsealData`) count now; `security.verify(t) && security.decode(t)` still does.
+- AUTH-003 follows an owner key whose value is a call on caller input: `Schema.safeParse({ userId: formData.get('userId') })` followed by `parsed.data.userId` scanned clean, while the `Object.fromEntries(formData)` form was reported.
+
+(Both reported by Sunnatulla E. in a comment on the Medium write-up.)
+
 ## 1.17.2
 
 ### Fixed
