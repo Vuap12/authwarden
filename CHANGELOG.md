@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.4
+
+### Fixed
+- A Server Action that gets the caller from a function in the same file (`const owner = await currentUserId()`, where `currentUserId()` calls `verifySession()`) is no longer reported as AUTH-004, a mutation without an auth check. The route inventory shows it as protected, with the helper named as evidence (`auth check in currentUserId()`). A helper that checks nothing still does not count.
+
+### Tests
+- An owner id renamed through a same-file helper (`const owner = ownerFrom(formData)`, then `authorId: owner`) is covered by a test. It was already reported. (Question from Pascal in a comment on the Medium write-up.)
+
 ## 1.17.3
 
 ### Fixed
