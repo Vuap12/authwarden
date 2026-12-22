@@ -78,7 +78,7 @@ const VERIFY_CALL = /\bverify_?(?:auth\w*|token|jwt|session|id_?token|access_?to
 
 // Reads who the caller is
 const AUTH_CALL = new RegExp('(?:' + AUTH_IDENT.source + ')[\\w.]*\\s*\\(', 'i');
-const IDENTITY_CALL = /\b(?:getServerSession|getToken|getSession|currentUser|getUser|getCurrentUser|getAuth|getClaims|getUserFromToken|getLoginSession|validateSession|validateRequest|verifySession)\s*\(|\bsupabase\.auth\.get(?:User|Session|Claims)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/;
+export const IDENTITY_CALL = /\b(?:getServerSession|getToken|getSession|currentUser|getUser|getCurrentUser|getAuth|getClaims|getUserFromToken|getLoginSession|validateSession|validateRequest|verifySession)\s*\(|\bsupabase\.auth\.get(?:User|Session|Claims)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/;
 const IDENTITY_REF = /\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport|loggedin|loggedIn|isLoggedIn|authenticated|isAuthenticated))\b|\bsession\??\.(?:isLoggedIn|loggedIn|loggedin|isAuthenticated|authenticated|userId|user_id|uid)\b|\bctx\.state\.user\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
 // A raw credential (header / cookie). Its mere presence proves nothing; comparing it to a secret does.
 const CREDENTIAL_REF = /\b(?:req|request)\.headers\.authorization\b|headers(?:\(\))?\.get\(\s*['"](?:authorization|x-api-key)['"]|headers\[\s*['"](?:authorization|x-api-key)['"]\s*\]|cookies\.get\(\s*['"][^'"]*(?:session|token|auth|jwt|sid)[^'"]*['"]/i;
@@ -90,10 +90,10 @@ const TERMINATING = /\breturn\b(?!\s+next\s*\(\s*\))|\bthrow\b|\bredirect\w*\s*\
 // Unmistakably turning the caller away (used for the statement after a positive check, and for else branches)
 const STRONG_REJECTION = /\b40[13]\b|\bthrow\b|\bredirect\w*\s*\(|\b(?:unauthorized|forbidden)\s*\(|\bnext\s*\(\s*(?:new\s+\w*Error|err\w*)\b/;
 // A lookup of some *other* record is not the caller: getUser(params.id), getUser(email), ensureUser(email)
-const LOOKUP_ARGS = /\b(?:params|query|body|searchParams|args|input|data|email|username|userName|name|payload|values|form|uid|targetUid|targetId)\b|\bid\b|Id\b/;
+export const LOOKUP_ARGS = /\b(?:params|query|body|searchParams|args|input|data|email|username|userName|name|payload|values|form|uid|targetUid|targetId)\b|\bid\b|Id\b/;
 
 /** Identifiers that hold the caller's identity: const session = await auth(); const { userId } = auth(); */
-function identityVariables(skel) {
+export function identityVariables(skel) {
   const vars = new Set();
   // const user: User | null = await getUser(token) — a TypeScript annotation may sit between name and =
   const re = /\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)(?:\s*:\s*[^=;\n]+?)?\s*=(?![=>])\s*(?:await\s+)?([^;\n]*)/g;
@@ -164,7 +164,7 @@ export function patternBindings(pattern) {
 }
 
 /** [start, end] of try blocks whose catch swallows the error (no rethrow, no rejection). */
-function swallowingTries(skel) {
+export function swallowingTries(skel, stops = REJECTION) {
   const out = [];
   for (const m of skel.matchAll(/\btry\s*\{/g)) {
     const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
@@ -172,7 +172,7 @@ function swallowingTries(skel) {
     if (!after) continue;
     const catchOpen = c + 1 + after[0].length - 1;
     const [, catchClose] = balancedRange(skel, catchOpen);
-    if (!REJECTION.test(skel.slice(catchOpen, catchClose + 1))) out.push([o, c]);
+    if (!stops.test(skel.slice(catchOpen, catchClose + 1))) out.push([o, c]);
   }
   return out;
 }
@@ -183,7 +183,7 @@ const CREDENTIAL_ENDPOINT_PATH = /(?:^|\/)(?:auth\/)?(?:login|signin|sign-in|log
 /** A call in the body that rejects on its own: not swallowed by a try/catch, not a lookup by email / id. */
 function hasEnforcingCall(skel, options = {}) {
   let tries = null;
-  const swallowed = (i) => (tries || (tries = swallowingTries(skel))).some(([o, c]) => o < i && i < c);
+  const swallowed = (i) => (tries || (tries = options.swallowed || swallowingTries(skel, options.stops))).some(([o, c]) => o < i && i < c);
   const ignoreAuthenticate = Boolean(options?.routePath && CREDENTIAL_ENDPOINT_PATH.test(options.routePath));
   const argsOf = (m) => {
     const open = m.index + m[0].length - 1;
@@ -223,10 +223,13 @@ function hasEnforcingCall(skel, options = {}) {
  * Reading the caller in a positive branch (if (session) { personalise }), checking only that a
  * token is present, or rejecting for an unrelated reason does not count.
  *   skel: skeleton slice of the body; codeText: the same slice of the code view
+ *   options.stops: what counts as turning the caller away (a helper has to throw: its `return` only
+ *   goes back to the caller); options.identities: more variables that hold the caller's identity;
+ *   options.swallowed: try ranges whose errors are dropped, when the body given is only a part
  */
 export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = {}) {
   if (hasEnforcingCall(skel, options) || Boolean(extraAuth && extraAuth.test(skel))) return true;
-  const vars = identityVariables(skel);
+  const vars = new Set([...identityVariables(skel), ...(options.identities || [])]);
   const names = [...vars].map(v => v.replace(/\$/g, '\\$'));
   const subject = '(?:' + [
     ...(names.length ? [`(?<![\\w$.])(?:${names.join('|')})(?![\\w$])`] : []),
@@ -244,6 +247,7 @@ export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = 
   const credentialCompared = (condCode) => CREDENTIAL_REF.test(condCode) && /!==?|===?/.test(condCode) && !/===?\s*(?:null|undefined)\b/.test(condCode);
 
   const positive = new RegExp(subject);
+  const rejects = options.stops || STRONG_REJECTION;
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
     const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
     const condSkel = skel.slice(o, c + 1);
@@ -255,7 +259,7 @@ export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = 
     const consequent = skel.slice(k, consEnd);
     if (negative.test(condSkel) || credentialCompared(condCode)) {
       // if (!session) return 401 — the branch has to stop the handler, not just set a status
-      if (TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\breturn\b/.test(consequent))) return true;
+      if (options.stops ? options.stops.test(consequent) : TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\breturn\b/.test(consequent))) return true;
       continue;
     }
     // Positive form from the docs: if (req.auth) return data; return 401   |   if (session) {...} else { 401 }
@@ -266,13 +270,13 @@ export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = 
       let e = r + 4;
       while (/\s/.test(skel[e] || '')) e++;
       const elseBody = skel[e] === '{' ? skel.slice(e, balancedRange(skel, e)[1] + 1) : skel.slice(e, e + 300).split(/;|\n/)[0];
-      if (STRONG_REJECTION.test(elseBody) && !/^if\b/.test(skel.slice(e, e + 3))) return true;
+      if (rejects.test(elseBody) && !/^if\b/.test(skel.slice(e, e + 3))) return true;
       continue;
     }
     // The positive branch must end the handler, and the very next statement must reject
     if (!/\breturn\b/.test(consequent) && !/\bnext\s*\(\s*\)/.test(consequent)) continue;
     const nextStmt = skel.slice(r, r + 400).split(/;\s*(?:\n|$)|\n\s*\n/)[0];
-    if (STRONG_REJECTION.test(nextStmt)) return true;
+    if (rejects.test(nextStmt)) return true;
   }
   // assert(session) / invariant(user, ...)
   for (const m of skel.matchAll(/\b(?:assert|invariant)\s*\(/g)) {

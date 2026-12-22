@@ -1,0 +1,150 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import { runScan } from '../src/index.js';
+
+// An auth check made in a function the handler calls: where the function lives does not matter,
+// what it does without a session does.
+
+async function scan(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-helperauth-'));
+  for (const [rel, content] of Object.entries({ 'package.json': '{"dependencies":{"next":"16.5.2"}}', ...files })) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+  }
+  const res = await runScan(dir);
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { route: res.routes[0], missing: res.findings.filter(f => /^AUTH-00[124]$/.test(f.ruleId)).map(f => f.ruleId) };
+}
+
+const THROWING = `import { auth } from './auth';
+export async function whoami() {
+  const session = await auth();
+  if (!session) throw new Error('Unauthorized');
+  return session.user.id;
+}
+`;
+const NULLABLE = THROWING.replace("throw new Error('Unauthorized')", 'return null');
+const action = (use, spec = '../lib/user', extra = '') => `'use server';
+${spec ? `import { whoami } from '${spec}';` : ''}
+import { db } from '../lib/db';
+${extra}
+export async function addPost(formData: FormData) {
+  ${use}
+  await db.post.create({ data: { title: String(formData.get('title')) } });
+}
+`;
+const isProtected = async (files, evidence) => {
+  const { route, missing } = await scan(files);
+  assert.equal(route.auth, 'protected', JSON.stringify(route));
+  assert.deepEqual(missing, []);
+  if (evidence) assert.match(route.evidence, evidence);
+};
+const isReported = async (files, ruleId = 'AUTH-004') => {
+  const { route, missing } = await scan(files);
+  assert.equal(route.auth, 'unprotected', JSON.stringify(route));
+  assert.deepEqual(missing, [ruleId]);
+};
+const CALL = 'const owner = await whoami();';
+
+test('a helper imported from another file that throws without a session protects the action', async () => {
+  await isProtected({ 'app/actions.ts': action(CALL), 'lib/user.ts': THROWING }, /whoami\(\) \(lib\/user\.ts\)/);
+});
+
+test('the helper is found through aliases, barrel files, cache() and other helpers', async () => {
+  await isProtected({ 'app/actions.ts': action(CALL, '@/lib/user'), 'lib/user.ts': THROWING });
+  await isProtected({ 'src/app/actions.ts': action(CALL, '@/lib/user'), 'src/lib/user.ts': THROWING });
+  await isProtected({ 'app/actions.ts': action(CALL, '../lib'), 'lib/index.ts': "export { whoami } from './user';", 'lib/user.ts': THROWING });
+  await isProtected({ 'app/actions.ts': action(CALL, '../lib'), 'lib/index.ts': "export * from './user';", 'lib/user.ts': THROWING });
+  await isProtected({ 'app/actions.ts': action(CALL, '../lib/user.js'), 'lib/user.ts': THROWING });
+  await isProtected({
+    'app/actions.ts': action(CALL),
+    'lib/user.ts': "import { cache } from 'react';\nimport { auth } from './auth';\nexport const whoami = cache(async () => {\n  const session = await auth();\n  if (!session) redirect('/login');\n  return session.user.id;\n});\n"
+  });
+  await isProtected({
+    'app/actions.ts': action(CALL),
+    'lib/user.ts': "import { inner } from './session';\nexport const whoami = async () => (await inner()).id;\n",
+    'lib/session.ts': THROWING.replace('whoami', 'inner')
+  });
+});
+
+test('Route Handlers and Pages Router handlers are judged the same way', async () => {
+  const body = '  const owner = await whoami();\n  await db.post.create({ data: { owner } });\n';
+  const route = `import { whoami } from '@/lib/user';\nexport async function POST(req: Request) {\n${body}  return Response.json({ ok: true });\n}\n`;
+  await isProtected({ 'app/api/posts/route.ts': route, 'lib/user.ts': THROWING }, /whoami/);
+  await isReported({ 'app/api/posts/route.ts': route, 'lib/user.ts': NULLABLE }, 'AUTH-002');
+  const page = `import { whoami } from '../../lib/user';\nexport default async function handler(req, res) {\n  if (req.method !== 'POST') return res.status(405).end();\n${body}  res.json({ ok: true });\n}\n`;
+  await isProtected({ 'pages/api/posts.ts': page, 'lib/user.ts': THROWING }, /whoami/);
+});
+
+test('a helper that returns null protects only a caller that rejects null', async () => {
+  // 1.17.4 counted the same-file form as a check
+  const local = NULLABLE.replace(/import .*\n/, '').replace('export ', '');
+  await isReported({ 'app/actions.ts': action(CALL, null, "import { auth } from '../auth';\n" + local) });
+  await isReported({ 'app/actions.ts': action(CALL), 'lib/user.ts': NULLABLE });
+  await isProtected({ 'app/actions.ts': action(CALL + "\n  if (!owner) throw new Error('Unauthorized');"), 'lib/user.ts': NULLABLE });
+  await isProtected({
+    'app/actions.ts': action("const { user } = await whoami();\n  if (!user) return { error: 'Sign in' };"),
+    'lib/user.ts': "import { auth } from './auth';\nexport async function whoami() {\n  const session = await auth();\n  return { user: session?.user ?? null };\n}\n"
+  });
+  // jwt.verify throws, but this helper turns the error into null
+  await isReported({
+    'app/actions.ts': action(CALL),
+    'lib/user.ts': "import jwt from 'jsonwebtoken';\nexport async function whoami() {\n  try {\n    return jwt.verify(await cookie(), process.env.SECRET).sub;\n  } catch {\n    return null;\n  }\n}\n"
+  });
+});
+
+test('a helper that returns a 401 response protects a handler that returns it', async () => {
+  const lib = "import { auth } from './auth';\nexport async function whoami() {\n  const session = await auth();\n  if (!session) return new Response('No', { status: 401 });\n  return null;\n}\n";
+  const route = (use) => `import { whoami } from '@/lib/user';\nexport async function POST(req: Request) {\n  ${use}\n  await db.post.create({ data: {} });\n  return Response.json({ ok: true });\n}\n`;
+  await isProtected({ 'app/api/posts/route.ts': route('const denied = await whoami();\n  if (denied) return denied;'), 'lib/user.ts': lib });
+  await isReported({ 'app/api/posts/route.ts': route('await whoami();'), 'lib/user.ts': lib }, 'AUTH-002');
+});
+
+test('a helper that checks nothing, or whose error is dropped, does not protect', async () => {
+  await isReported({ 'app/actions.ts': action(CALL), 'lib/user.ts': "import { cookies } from 'next/headers';\nexport async function whoami() {\n  return (await cookies()).get('uid')?.value;\n}\n" });
+  for (const use of [
+    'const owner = await whoami().catch(() => null);',
+    'try { await whoami(); } catch (e) { console.log(e); }',
+    'whoami();' // not awaited: it rejects after the write
+  ]) await isReported({ 'app/actions.ts': action(use), 'lib/user.ts': THROWING });
+  // A lookup of some other user is not the caller, even when the action rejects a missing one
+  await isReported({
+    'app/actions.ts': action("const found = await whoami(String(formData.get('email')));\n  if (!found) throw new Error('No such user');"),
+    'lib/user.ts': "import { db } from './db';\nexport async function whoami(email: string) {\n  const user = await getUser(email);\n  return user;\n}\n"
+  });
+});
+
+test('helpers that call each other do not loop', async () => {
+  await isReported({
+    'app/actions.ts': action(CALL),
+    'lib/user.ts': "import { b } from './b';\nexport async function whoami() { return b(); }\n",
+    'lib/b.ts': "import { whoami } from './user';\nexport async function b() { return whoami(); }\n"
+  });
+});
+
+test('a check that some path skips does not protect', async () => {
+  // the helper is only called in one branch
+  await isReported({ 'app/actions.ts': action("if (formData.get('checkout')) {\n    return whoami();\n  }"), 'lib/user.ts': THROWING });
+  await isReported({ 'app/actions.ts': action("if (formData.get('checkout')) return whoami();"), 'lib/user.ts': THROWING });
+  await isReported({ 'app/actions.ts': action("const owner = formData.get('x') ? await whoami() : null;"), 'lib/user.ts': THROWING });
+  // the helper lets a request without a cookie through before it verifies the token
+  await isReported({
+    'app/actions.ts': action(CALL),
+    'lib/user.ts': "import { verifyToken } from './session';\nexport async function whoami() {\n  const cookie = (await cookies()).get('session');\n  if (!cookie) return null;\n  const data = await verifyToken(cookie.value);\n  return data.user;\n}\n"
+  });
+  // the helper has an option that turns the check off
+  await isReported({
+    'app/actions.ts': action('await whoami({ skipAuth: true });'),
+    'lib/user.ts': "import { auth } from './auth';\nexport async function whoami(opts) {\n  if (!opts?.skipAuth) {\n    const session = await auth();\n    if (!session) throw new Error('Unauthorized');\n  }\n  return {};\n}\n"
+  });
+});
+
+test('a helper that returns the known caller first and throws otherwise protects', async () => {
+  await isProtected({
+    'app/actions.ts': action(CALL),
+    'lib/user.ts': "import { auth } from './auth';\nexport async function whoami() {\n  const session = await auth();\n  if (session) return session.user.id;\n  throw new Error('Unauthorized');\n}\n"
+  });
+});

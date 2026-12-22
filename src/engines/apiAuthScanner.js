@@ -1,5 +1,6 @@
 import path from 'path';
-import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestPath, lineAt, balancedRange, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestPath, lineAt, balancedRange, bodyBraceAfter, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { helperAuth } from './helperAuth.js';
 import {
   findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, pyHasAuth, pyOptionalSchemes, pySchemeNames, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
   AUTH_IDENT, NON_ENFORCING, bodyEnforces, guardArgEnforces, unlessPaths
@@ -61,8 +62,6 @@ const serverSetBodyKeysMemo = new WeakMap();
 // these names is chosen by the caller, so it identifies nobody.
 const OWNER_WORD = 'user_?id|tenant_?id|owner_?id|org_?id|account_?id|author_?id|member_?id|customer_?id';
 const ACTION_OWNER_PARAM = new RegExp(`^(?:${OWNER_WORD})$`, 'i');
-// Words followed by "(" that are not calls to a function of the file.
-const NOT_A_CALLEE = /^(?:if|for|while|switch|catch|function|return|await|new|typeof|async|String|Number|Boolean|Object|Array|JSON|Promise|Error|Date|Math|parseInt|parseFloat)$/;
 // Calls that check a token's signature: jwt.verify(t), jwtVerify(t), getToken({ req }), unsealData(...).
 // Decoding alone (jwt.decode, jwtDecode) checks nothing: the caller can write any claim.
 const TOKEN_IDENTITY_CALL = /\b(?:verify|jwtVerify|getToken|verifyToken|verifyIdToken|unsealData|unseal)\s*\(/i;
@@ -119,43 +118,6 @@ function paramNames(text) {
 // A line comparing an argument with one of these (if (userId !== session.user.id)) is a real check.
 const VERIFIED_IDENTITY = /\b(?:session|auth|claims|token|jwt|currentUser|viewer|me)\s*\??\.\s*(?:user\s*\??\.\s*)?(?:id|userId|user_id|sub|tenantId|orgId|accountId)\b|\b(?:verifySession|getSession|getServerSession|auth|currentUser|getUser|requireUser)\s*\(\s*\)/;
 
-
-/**
- * Index of the `{` that opens the body of a function whose parameter list closes at `close`,
- * or -1 when none follows within `limit` characters. A TypeScript return annotation may sit in
- * between, `(req): Promise<{ ok: boolean }> {`, and its object-type braces are not the body:
- * a `{` at depth 0 opens the body only once a type has been read (not right after `:`, `|`,
- * `&`, `,`, `(`, `<` or a function-type `=>`). For an arrow function the body follows the `=>`.
- */
-function bodyBraceAfter(skeleton, close, { arrow = false, limit = 300 } = {}) {
-  const max = Math.min(skeleton.length, close + 1 + limit);
-  let i = close + 1;
-  while (i < max && /\s/.test(skeleton[i])) i++;
-  if (skeleton[i] !== ':') {
-    const b = skeleton.indexOf('{', close);
-    return b !== -1 && b - close <= limit ? b : -1;
-  }
-  let depth = 0;
-  let last = ':';
-  for (i++; i < max; i++) {
-    const ch = skeleton[i];
-    if (/\s/.test(ch)) continue;
-    if (ch === '=' && skeleton[i + 1] === '>') {
-      if (arrow && depth === 0) {
-        const b = skeleton.indexOf('{', i);
-        return b !== -1 && b < max ? b : -1;
-      }
-      i++;
-      last = '=';
-      continue;
-    }
-    if (ch === '{' && depth === 0 && !arrow && !/[:|&,(<=?]/.test(last)) return i;
-    if (ch === '{' || ch === '(' || ch === '[' || ch === '<') depth++;
-    else if (ch === '}' || ch === ')' || ch === ']' || ch === '>') depth--;
-    last = ch;
-  }
-  return -1;
-}
 
 /** Body range [open, close] of a function named `name` (or the default export when name is null) in a skeleton. */
 function functionBodyIn(skeleton, name) {
@@ -379,7 +341,18 @@ export function scanApiAuth(file, ctx = {}) {
    * away. Reading req.user for a log line, or calling an auth SDK's admin API,
    * is not a check.
    */
-  const bodyHasAuth = (start, end, routePath = null) => bodyEnforces(skeleton.slice(start, end + 1), code.slice(start, end + 1), extraAuth, routePath ? { routePath } : {});
+  const bodyHasAuth = (start, end, routePath = null) => {
+    viaHelper = null;
+    const skel = skeleton.slice(start, end + 1);
+    const text = code.slice(start, end + 1);
+    if (bodyEnforces(skel, text, extraAuth, routePath ? { routePath } : {})) return true;
+    viaHelper = helperCheck(skel, text);
+    return Boolean(viaHelper);
+  };
+  // The check may sit in a function the body calls: const owner = await currentUserId(), declared in
+  // this file or imported. Set by the last bodyHasAuth() call; names the helper for the evidence.
+  let viaHelper = null;
+  const helperCheck = (skel, text) => JS_ROUTE_EXTS.has(file.ext) ? helperAuth(project, extraAuth).check(file, skel, text) : null;
 
   /** Range of the function body that follows a parameter list opening at parenIdx. */
   const bodyAfterParams = (parenIdx) => {
@@ -582,7 +555,9 @@ export function scanApiAuth(file, ctx = {}) {
     for (const h of handlers) {
       const method = h.method;
       const lineNo = lineOf(code, h.index);
+      viaHelper = null;
       const inHandler = h.judge();
+      const helper = inHandler ? viaHelper : null;
 
       const mw = inHandler ? null : findNextMiddlewareGuard(project, relPath, routeUrl);
       const hasAuth = inHandler || mw?.state === 'protected';
@@ -593,7 +568,7 @@ export function scanApiAuth(file, ctx = {}) {
         // Next.js does not treat Proxy (middleware) as an authorization boundary: a route whose only
         // check is there is open to any request that gets past it.
         ...(hasAuth && !inHandler ? { proxyOnly: true } : {}),
-        evidence: inHandler ? 'auth check in handler'
+        evidence: inHandler ? (helper ? `auth check in ${helper}` : 'auth check in handler')
           : hasAuth ? `middleware (${mw.file})`
           : isUnknown ? `middleware (${mw.file}): ${mw.reason}`
           : 'no auth check found'
@@ -697,7 +672,9 @@ export function scanApiAuth(file, ctx = {}) {
         outsideSkel = outsideSkel.slice(0, a) + ' '.repeat(b - a) + outsideSkel.slice(b);
         outsideCode = outsideCode.slice(0, a) + ' '.repeat(b - a) + outsideCode.slice(b);
       }
-      const inHandler = wrapped || (body ? bodyEnforces(outsideSkel, outsideCode, extraAuth, { routePath: routeUrl }) : false);
+      const ownCheck = wrapped || (body ? bodyEnforces(outsideSkel, outsideCode, extraAuth, { routePath: routeUrl }) : false);
+      const helper = !ownCheck && body ? helperCheck(outsideSkel, outsideCode) : null;
+      const inHandler = ownCheck || Boolean(helper);
       const branchAuth = (method) => {
         const r = branches.get(method);
         return r ? bodyHasAuth(r[0], r[1], routeUrl) : false;
@@ -727,7 +704,7 @@ export function scanApiAuth(file, ctx = {}) {
           method, path: routeUrl, line: lineNo, framework: 'Next.js Pages Router',
           auth: methodAuth ? 'protected' : isUnknown ? 'unknown' : 'unprotected',
           ...(hasAuth && !inHandler ? { proxyOnly: true } : {}),
-          evidence: inHandler ? (wrapped ? 'auth wrapper on handler' : 'auth check in handler')
+          evidence: inHandler ? (wrapped ? 'auth wrapper on handler' : helper ? `auth check in ${helper}` : 'auth check in handler')
             : hasAuth ? `middleware (${mw.file})`
             : viaDelegate ? `auth check in ${viaDelegate}`
             : isUnknown ? `middleware (${mw.file}): ${mw.reason}`
@@ -808,24 +785,13 @@ export function scanApiAuth(file, ctx = {}) {
         if (names.length || params.length) actionOwnerParams.push({ sig: lineOf(code, act.index) - 1, from: lineOf(code, body[0]) - 1, to: lineOf(code, body[1]) - 1, names, params });
       }
       const hasMutation = /\bprisma\.|\bdb\.|\bquery\s*\(|delete|update|create|insert/i.test(bodySkel);
-      const ownAuth = Boolean(act.wrapped) || (body ? bodyHasAuth(body[0], body[1]) : false);
-      // A check made in a function of this file that the action calls first counts:
-      // const owner = await currentUserId(), where currentUserId() calls verifySession().
-      let helperAuth = null;
-      if (!ownAuth && body) {
-        for (const c of bodySkel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
-          const name = c[1];
-          if (name === fnName || NOT_A_CALLEE.test(name)) continue;
-          const lf = localFunction(name);
-          if (lf && bodyEnforces(lf.skel, lf.code, extraAuth)) { helperAuth = name; break; }
-        }
-      }
-      const hasAuth = ownAuth || Boolean(helperAuth);
+      viaHelper = null;
+      const hasAuth = Boolean(act.wrapped) || (body ? bodyHasAuth(body[0], body[1]) : false);
 
       recordRoute({
         method: 'ACTION', path: fnName + '()', line: lineNo, framework: 'Next.js Server Action',
         auth: hasAuth ? 'protected' : 'unprotected',
-        evidence: helperAuth ? `auth check in ${helperAuth}()` : hasAuth ? 'auth check in action' : 'no auth check found'
+        evidence: viaHelper ? `auth check in ${viaHelper}` : hasAuth ? 'auth check in action' : 'no auth check found'
       });
 
       if (hasMutation && !hasAuth && !/login|signin|register|signup/i.test(fnName)) {

@@ -334,3 +334,40 @@ export function lineAt(text, index) {
 export function maskComments(lines, ext = '.js') {
   return maskSource(lines.join('\n'), ext).code.split('\n');
 }
+
+/**
+ * Index of the `{` that opens the body of a function whose parameter list closes at `close`,
+ * or -1 when none follows within `limit` characters. A TypeScript return annotation may sit in
+ * between, `(req): Promise<{ ok: boolean }> {`, and its object-type braces are not the body:
+ * a `{` at depth 0 opens the body only once a type has been read (not right after `:`, `|`,
+ * `&`, `,`, `(`, `<` or a function-type `=>`). For an arrow function the body follows the `=>`.
+ */
+export function bodyBraceAfter(skeleton, close, { arrow = false, limit = 300 } = {}) {
+  const max = Math.min(skeleton.length, close + 1 + limit);
+  let i = close + 1;
+  while (i < max && /\s/.test(skeleton[i])) i++;
+  if (skeleton[i] !== ':') {
+    const b = skeleton.indexOf('{', close);
+    return b !== -1 && b - close <= limit ? b : -1;
+  }
+  let depth = 0;
+  let last = ':';
+  for (i++; i < max; i++) {
+    const ch = skeleton[i];
+    if (/\s/.test(ch)) continue;
+    if (ch === '=' && skeleton[i + 1] === '>') {
+      if (arrow && depth === 0) {
+        const b = skeleton.indexOf('{', i);
+        return b !== -1 && b < max ? b : -1;
+      }
+      i++;
+      last = '=';
+      continue;
+    }
+    if (ch === '{' && depth === 0 && !arrow && !/[:|&,(<=?]/.test(last)) return i;
+    if (ch === '{' || ch === '(' || ch === '[' || ch === '<') depth++;
+    else if (ch === '}' || ch === ')' || ch === ']' || ch === '>') depth--;
+    last = ch;
+  }
+  return -1;
+}
