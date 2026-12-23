@@ -16,6 +16,7 @@ import { getLines, getCodeLines, readText } from './utils/fileContext.js';
 import { buildProjectAuthContext } from './engines/authContext.js';
 import { scanOsv } from './engines/osvScanner.js';
 import { scanConnexion } from './engines/connexionScanner.js';
+import { scanDjango } from './engines/djangoScanner.js';
 import { DEPENDENCY_FILES } from './engines/dependencies.js';
 
 const JS_SOURCE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
@@ -24,7 +25,6 @@ const JS_SOURCE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
 // in the coverage scorecard, so "no findings" is not read as "no unprotected routes".
 const PARTIAL_FRAMEWORKS = [
   { target: 'NestJS', exts: JS_SOURCE_EXTS, signal: /['"]@nestjs\/(?:common|core)['"]/, detail: 'Controllers & guards not analysed: no route inventory or missing-auth findings' },
-  { target: 'Django / DRF', exts: new Set(['.py']), signal: /^\s*(?:from|import)\s+(?:django|rest_framework)\b/m, detail: 'URL conf & views not analysed for missing auth (other rules apply)' },
   { target: 'Connexion', exts: new Set(['.py']), signal: /^\s*(?:from|import)\s+connexion\b/m, detail: 'Routes and auth read from the OpenAPI spec and handlers; object-level checks by pattern only' },
   { target: 'Koa', exts: JS_SOURCE_EXTS, signal: /['"](?:koa|@koa\/router|koa-router)['"]/, detail: 'Routes read Express-style; Koa middleware not modelled' },
   { target: 'Hono', exts: JS_SOURCE_EXTS, signal: /['"]hono['"]/, detail: 'Routes read Express-style; Hono middleware not modelled' }
@@ -213,7 +213,10 @@ export async function runScan(targetPath = '.', options = {}) {
   // 9a. Connexion: routes declared in an OpenAPI document, handlers named by operationId
   allFindings.push(...scanConnexion(files, authCtx));
 
-  // 9b. Online SCA via OSV.dev (opt-in: sends package names and versions only)
+  // 9b. Django / DRF: routes declared in urlpatterns, views judged by their guards
+  allFindings.push(...scanDjango(files, authCtx));
+
+  // 9c. Online SCA via OSV.dev (opt-in: sends package names and versions only)
   let osvStatus;
   if (options.online) {
     const osv = await scanOsv(files, options);
@@ -343,7 +346,7 @@ export async function runScan(targetPath = '.', options = {}) {
   }
   if (detectedExts.has('.py')) {
     coverageScorecard.push({
-      target: 'Python (FastAPI / Flask)',
+      target: 'Python (FastAPI / Flask / Django)',
       status: 'ACTIVE',
       detail: 'Auth & SAST rules'
     });

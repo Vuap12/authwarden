@@ -38,6 +38,9 @@ export const CASES = [
     'api/admin.py': L('router = APIRouter(prefix="/admin")', '', '@router.get("/stats")', 'def stats(db = Depends(get_db)):', '    return {}') } },
   { id: 'auth001-fastify', rule: 'AUTH-001', kind: 'vulnerable', note: 'Fastify receiver is not recognised', files: {
     'src/server.js': L("fastify.get('/admin/users', async (request, reply) => {", '  return db.users.all();', '});') } },
+  { id: 'auth001-django-admin', rule: 'AUTH-001', kind: 'vulnerable', files: {
+    'app/views.py': L('def admin_stats(request):', '    pass'),
+    'app/urls.py': L('from django.urls import path', 'from . import views', "urlpatterns = [path('admin/stats/', views.admin_stats)]") } },
   { id: 'auth001-spring', rule: 'AUTH-001', kind: 'vulnerable', files: {
     'src/main/java/app/AdminController.java': L('@RestController', '@RequestMapping("/admin")', 'public class AdminController {', '    @GetMapping("/users")', '    public List<User> users() {', '        return repo.findAll();', '    }', '}') } },
 
@@ -57,6 +60,9 @@ export const CASES = [
     'app/api/admin/users/route.ts': NEXT_POST(['  await db.user.deleteMany();']) } },
   { id: 'auth001-fastapi-router-deps', rule: 'AUTH-001', kind: 'safe', files: {
     'api/admin.py': L('router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])', '', '@router.get("/stats")', 'def stats():', '    return {}') } },
+  { id: 'auth001-django-login-required', rule: 'AUTH-001', kind: 'safe', files: {
+    'app/views.py': L('from django.contrib.auth.decorators import login_required', '', '@login_required', 'def admin_stats(request):', '    pass'),
+    'app/urls.py': L('from django.urls import path', 'from . import views', "urlpatterns = [path('admin/stats/', views.admin_stats)]") } },
   { id: 'auth001-spring-filter-chain', rule: 'AUTH-001', kind: 'safe', files: {
     'src/main/java/app/SecurityConfig.java': L('public class SecurityConfig {', '  SecurityFilterChain chain(HttpSecurity http) throws Exception {', '    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());', '    return http.build();', '  }', '}'),
     'src/main/java/app/AdminController.java': L('@RestController', '@RequestMapping("/admin")', 'public class AdminController {', '    @GetMapping("/users")', '    public List<User> users() {', '        return repo.findAll();', '    }', '}') } },
@@ -99,8 +105,15 @@ export const CASES = [
     'app/api/orders/route.ts': NEXT_POST(['  const body = await req.json();', '  await db.order.create({ data: body });']) } },
   { id: 'auth002-aspnet-post', rule: 'AUTH-002', kind: 'vulnerable', files: {
     'Controllers/OrdersController.cs': L('[ApiController]', '[Route("api/orders")]', 'public class OrdersController : ControllerBase', '{', '    [HttpPost]', '    public IActionResult Create(CreateOrderRequest request)', '    {', '        return Ok();', '    }', '}') } },
+  { id: 'auth002-django-drf-allow-any', rule: 'AUTH-002', kind: 'vulnerable', files: {
+    'api/views.py': L('from rest_framework.permissions import AllowAny', 'from rest_framework.views import APIView', '', 'class ThingView(APIView):', '    permission_classes = [AllowAny]', '    def post(self, request):', '        pass'),
+    'api/urls.py': L('from django.urls import path', 'from . import views', "urlpatterns = [path('things/', views.ThingView.as_view())]") } },
   { id: 'auth002-next-session', rule: 'AUTH-002', kind: 'safe', files: {
     'app/api/orders/route.ts': NEXT_POST(['  const session = await getServerSession(authOptions);', "  if (!session) return new Response('Unauthorized', { status: 401 });", '  await db.order.create({ data: await req.json() });']) } },
+  { id: 'auth002-django-drf-settings-default', rule: 'AUTH-002', kind: 'safe', files: {
+    'api/views.py': L('from rest_framework.views import APIView', '', 'class ThingView(APIView):', '    def post(self, request):', '        pass'),
+    'api/urls.py': L('from django.urls import path', 'from . import views', "urlpatterns = [path('things/', views.ThingView.as_view())]"),
+    'project/settings.py': L('REST_FRAMEWORK = {', "    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],", '}') } },
   { id: 'auth002-aspnet-authorize', rule: 'AUTH-002', kind: 'safe', files: {
     'Controllers/OrdersController.cs': L('[Authorize]', '[ApiController]', '[Route("api/orders")]', 'public class OrdersController : ControllerBase', '{', '    [HttpPost]', '    public IActionResult Create(CreateOrderRequest request)', '    {', '        return Ok();', '    }', '}') } },
   { id: 'auth002-next-webhook', rule: 'AUTH-002', kind: 'safe', note: 'Signed webhook: public by design', files: {

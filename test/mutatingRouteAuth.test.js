@@ -203,8 +203,8 @@ app.get('/', (req, res) => res.end());
 `
   });
   const limited = res.stats.coverageScorecard.filter(c => c.status === 'LIMITED').map(c => c.target);
-  assert.deepEqual(limited, ['NestJS', 'Django / DRF']);
-  assert.ok(!res.stats.coverageScorecard.some(c => /Django\)/.test(c.target)), 'Django is not listed as fully covered');
+  assert.deepEqual(limited, ['NestJS']);
+  assert.ok(res.stats.coverageScorecard.some(c => /Django/.test(c.target) && c.status === 'ACTIVE'), 'Django routing is covered');
 });
 
 test('--online keeps one finding per package when an advisory covers several in one lockfile', async () => {

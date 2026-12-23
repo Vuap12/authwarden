@@ -1,0 +1,957 @@
+import path from 'path';
+import { readText, getCode, getSkeleton, getLines, isTestPath, lineAt, balancedRange } from '../utils/fileContext.js';
+import { pyFunctionBody } from './authContext.js';
+import { ADMIN_ROUTE_PATTERNS, MUTATING_METHODS, isPublicByDesign } from './apiAuthScanner.js';
+
+/**
+ * Django / Django REST Framework route support (first version, issue #4).
+ *
+ * Routes are declared away from the views they serve, so this engine runs once
+ * per scan like the Connexion engine: it reads every `urlpatterns` list,
+ * follows `include()` prefixes into other URL confs, resolves each view
+ * reference to the function or class it names, and judges that view by the
+ * guard that is shown to apply to it:
+ *
+ *   - function views: @login_required / @permission_required (also as a
+ *     wrapper in the URL conf), a rejecting `request.user` check in the body,
+ *     and DRF's @api_view with @permission_classes or the settings default;
+ *   - class-based views: LoginRequiredMixin / PermissionRequiredMixin in an
+ *     order where their dispatch actually runs, @method_decorator on
+ *     dispatch, and DRF `permission_classes` (the class attribute, inherited
+ *     from a project base class, or DEFAULT_PERMISSION_CLASSES in settings);
+ *   - LoginRequiredMiddleware in settings, unless the view opts out with
+ *     @login_not_required.
+ *
+ * Anything that cannot be resolved — a view that is not found, an include
+ * target that is missing, a custom permission class, DRF settings that are
+ * absent or unclear — is `unknown`, never `protected`. Decisions are made on
+ * the skeleton view, so a guard named in a comment or a string never counts.
+ */
+
+const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+const relOf = (file) => file.relative.replace(/\\/g, '/');
+const indentOf = (line) => (line.match(/^[ \t]*/) || [''])[0].length;
+
+/** Top-level comma-separated ranges inside [from, to) of a skeleton string. */
+function splitRanges(skeleton, from, to) {
+  const ranges = [];
+  let depth = 0;
+  let start = from;
+  for (let i = from; i < to; i++) {
+    const ch = skeleton[i];
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') depth--;
+    else if (ch === ',' && depth === 0) { ranges.push([start, i]); start = i + 1; }
+  }
+  if (skeleton.slice(start, to).trim()) ranges.push([start, to]);
+  return ranges;
+}
+
+/** The string literal an argument is, or null when it is not a plain literal. */
+function stringLiteral(codeArg) {
+  const m = codeArg.trim().match(/^[rRbBuUfF]*('''|"""|'|")([\s\S]*)\1$/);
+  if (!m || /[fF]/.test(codeArg.trim().slice(0, codeArg.trim().indexOf(m[1])))) return null;
+  return m[2].replace(/\\(.)/g, '$1');
+}
+
+/** String literals inside a code fragment, in order. */
+const stringLiterals = (code) => [...code.matchAll(/[rRbBuU]*('''|"""|'|")([\s\S]*?)\1/g)].map(m => m[2]);
+
+/** Join a URL prefix and a route into one inventory path, keeping converters as written. */
+function joinPath(prefix, route) {
+  const joined = ((prefix || '') + '/' + (route || '')).replace(/\/{2,}/g, '/');
+  return joined.startsWith('/') ? joined : '/' + joined;
+}
+
+/** A re_path() pattern as an inventory path: anchors dropped, named groups as <name>. */
+function regexPath(pattern) {
+  return pattern
+    .replace(/^\^/, '').replace(/\$$/, '')
+    .replace(/\(\?P<(\w+)>[^)]*\)/g, '<$1>')
+    .replace(/\(\?:([^)]*)\)/g, '$1')
+    .replace(/\\\//g, '/');
+}
+
+export function scanDjango(files, ctx = {}) {
+  const findings = [];
+  const pyFiles = files.filter(f => f.ext === '.py' && !isTestPath(f.relative));
+  const isDjango = pyFiles.some(f => /^\s*(?:from|import)\s+(?:django|rest_framework)\b/m.test(readText(f) || '') ||
+    /^\s*urlpatterns\s*\+?=/m.test(getSkeleton(f) || ''));
+  if (!isDjango) return findings;
+
+  const byRel = new Map(pyFiles.map(f => [relOf(f), f]));
+  const pyRels = [...byRel.keys()];
+  const extraAuth = ctx.project?.extraAuth || null;
+  const infos = new Map();
+
+  /** Project file a dotted module name refers to, relative to fromRel for leading dots. */
+  const resolveModule = (dotted, fromRel) => {
+    const name = String(dotted || '');
+    const dots = (name.match(/^\.*/) || [''])[0].length;
+    if (dots > 0) {
+      let dir = path.posix.dirname(fromRel);
+      for (let i = 1; i < dots; i++) dir = path.posix.dirname(dir);
+      const rest = name.slice(dots).replace(/\./g, '/');
+      const base = (dir === '.' ? '' : dir + '/') + rest;
+      return [base + '.py', (base ? base.replace(/\/$/, '') + '/' : '') + '__init__.py']
+        .map(c => c.replace(/^\//, '')).find(c => byRel.has(c)) || null;
+    }
+    const p = name.replace(/\./g, '/');
+    if (!p) return null;
+    return pyRels.find(r => r === p + '.py' || r === p + '/__init__.py') ||
+      pyRels.find(r => r.endsWith('/' + p + '.py') || r.endsWith('/' + p + '/__init__.py')) || null;
+  };
+
+  /** Decorators directly above the def/class at lineIdx, as { expr, argsCode, argsSkel }. */
+  const decoratorsAbove = (info, lineIdx, indent) => {
+    const units = [];
+    let i = lineIdx - 1;
+    while (i >= 0) {
+      const skelLine = info.skeletonLines[i];
+      if (!skelLine.trim()) { i--; continue; }
+      if (indentOf(skelLine) !== indent) break;
+      // A decorator may span lines: walk up to the line that opens it.
+      let start = i;
+      let text = skelLine;
+      while (!/^\s*@/.test(text) && start > 0 && indentOf(info.skeletonLines[start - 1]) >= indent) {
+        start--;
+        text = info.skeletonLines[start] + '\n' + text;
+        if (/^\s*@/.test(info.skeletonLines[start])) break;
+      }
+      if (!/^\s*@/.test(info.skeletonLines[start])) break;
+      const from = info.lineOffsets[start];
+      const to = info.lineOffsets[i] + info.codeLines[i].length;
+      units.unshift({ code: info.code.slice(from, to).trim(), skel: info.skeleton.slice(from, to).trim(), index: from });
+      i = start - 1;
+    }
+    return units.map(u => {
+      const m = u.skel.match(/^@([\w.]+)\s*(\()?/);
+      if (!m) return { name: '', expr: u.skel.slice(1), argsCode: '', argsSkel: '', index: u.index };
+      let argsCode = '';
+      let argsSkel = '';
+      if (m[2]) {
+        const open = u.skel.indexOf('(', m[0].length - 1);
+        const [, close] = balancedRange(u.skel, open, u.skel.length);
+        argsSkel = u.skel.slice(open + 1, close);
+        argsCode = u.code.slice(open + 1, close);
+      }
+      return { name: m[1], expr: u.skel.slice(1), argsCode, argsSkel, index: u.index };
+    });
+  };
+
+  /** Parsed view of one Python file: imports, functions, classes, urlpatterns. */
+  const infoOf = (rel) => {
+    if (infos.has(rel)) return infos.get(rel);
+    const file = byRel.get(rel);
+    if (!file) return null;
+    const code = getCode(file);
+    const skeleton = getSkeleton(file);
+    const info = {
+      file, rel, code, skeleton,
+      lines: getLines(file),
+      codeLines: code.split('\n'),
+      skeletonLines: skeleton.split('\n'),
+      imports: new Map(), functions: new Map(), classes: new Map(),
+      urlLists: new Map(), // variable name -> entries of a list literal assigned to it
+      urlpatterns: null, // entries of the urlpatterns list, or null when there is none
+      dynamicUrlpatterns: false
+    };
+    info.lineOffsets = [];
+    let offset = 0;
+    for (const line of info.codeLines) { info.lineOffsets.push(offset); offset += line.length + 1; }
+    infos.set(rel, info);
+
+    // Imports: local name -> { moduleDotted, moduleRel, submoduleRel, orig }
+    for (const m of skeleton.matchAll(/^[ \t]*from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\(|[^\n]+)/gm)) {
+      let namesText = m[2];
+      if (namesText === '(') {
+        const open = m.index + m[0].length - 1;
+        const [, close] = balancedRange(skeleton, open, skeleton.length);
+        namesText = skeleton.slice(open + 1, close);
+      }
+      for (const part of namesText.split(',')) {
+        const [orig, alias] = part.trim().split(/\s+as\s+/);
+        if (!orig || orig === '*') continue;
+        const subDotted = m[1] === '.' ? '.' + orig : m[1] + '.' + orig;
+        info.imports.set(alias || orig, {
+          moduleDotted: m[1], moduleRel: resolveModule(m[1], rel),
+          submoduleRel: resolveModule(subDotted, rel), orig
+        });
+      }
+    }
+    for (const m of skeleton.matchAll(/^[ \t]*import[ \t]+([^\n]+)/gm)) {
+      for (const part of m[1].split(',')) {
+        const [dotted, alias] = part.trim().split(/\s+as\s+/);
+        if (!/^[\w.]+$/.test(dotted || '')) continue;
+        const local = alias || dotted.split('.')[0];
+        const bound = alias ? dotted : dotted.split('.')[0];
+        info.imports.set(local, {
+          moduleDotted: bound, moduleRel: resolveModule(bound, rel), submoduleRel: null, orig: null
+        });
+      }
+    }
+
+    // Functions and classes, with their decorators
+    info.skeletonLines.forEach((line, lineIdx) => {
+      const def = line.match(/^([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)[ \t]*\(/);
+      const cls = line.match(/^([ \t]*)class[ \t]+(\w+)[ \t]*(\(|:)/);
+      const hit = def || cls;
+      if (!hit) return;
+      const indent = hit[1].length;
+      const index = info.lineOffsets[lineIdx] + indent;
+      const decorators = decoratorsAbove(info, lineIdx, indent);
+      const bodyCode = pyFunctionBody(code, index);
+      const bodySkel = pyFunctionBody(skeleton, index);
+      if (def) {
+        if (!info.functions.has(def[2])) {
+          info.functions.set(def[2], { kind: 'function', name: def[2], rel, index, indent, decorators, bodyCode, bodySkel });
+        }
+      } else if (!info.classes.has(cls[2])) {
+        let bases = [];
+        if (cls[3] === '(') {
+          const open = skeleton.indexOf('(', index);
+          const [, close] = balancedRange(skeleton, open, skeleton.length);
+          bases = splitRanges(skeleton, open + 1, close)
+            .map(([s, e]) => skeleton.slice(s, e).trim())
+            .filter(b => b && !/^\w+\s*=/.test(b)); // metaclass=... is not a base
+        }
+        info.classes.set(cls[2], { kind: 'class', name: cls[2], rel, index, indent, bases, decorators, bodyCode, bodySkel });
+      }
+    });
+
+    // List literals assigned to a name, so urlpatterns can reference them
+    for (const m of skeleton.matchAll(/^[ \t]*(\w+)[ \t]*(\+?=)[ \t]*\[/gm)) {
+      const open = m.index + m[0].length - 1;
+      const [, close] = balancedRange(skeleton, open, skeleton.length);
+      const entries = splitRanges(skeleton, open + 1, close).map(([s, e]) => ({ start: s, end: e }));
+      const looksLikeUrls = entries.some(({ start, end }) => /\b(?:path|re_path|url|include)\s*\(/.test(skeleton.slice(start, end)));
+      if (m[1] === 'urlpatterns') {
+        info.urlpatterns = [...(info.urlpatterns || []), ...entries];
+      } else if (looksLikeUrls) {
+        info.urlLists.set(m[1], [...(info.urlLists.get(m[1]) || []), ...entries]);
+      }
+    }
+    if (/\burlpatterns\s*\+?=(?!\s*\[)/.test(skeleton)) info.dynamicUrlpatterns = true;
+    return info;
+  };
+
+  // ── Settings: DRF default permissions, LoginRequiredMiddleware, ROOT_URLCONF ──
+  const settings = { permissionDefaults: [], loginMiddleware: [], rootUrlconf: null };
+  for (const rel of pyRels) {
+    const info = infoOf(rel);
+    const rf = /\bREST_FRAMEWORK\s*=\s*\{/.exec(info.skeleton);
+    if (rf) {
+      const open = rf.index + rf[0].length - 1;
+      const [, close] = balancedRange(info.skeleton, open, info.skeleton.length);
+      const dictSkel = info.code.slice(open, close + 1);
+      const key = /\bDEFAULT_PERMISSION_CLASSES\b['\"]?\s*:/.exec(dictSkel);
+      if (key) {
+        const rest = dictSkel.slice(key.index + key[0].length);
+        const list = rest.match(/^\s*([[(])/);
+        if (list) {
+          const listOpen = open + key.index + key[0].length + rest.indexOf(list[1]);
+          const [, listClose] = balancedRange(info.skeleton, listOpen, info.skeleton.length);
+          const innerCode = info.code.slice(listOpen + 1, listClose);
+          const innerSkel = info.skeleton.slice(listOpen + 1, listClose);
+          const names = stringLiterals(innerCode).map(s => s.split('.').pop());
+          const bare = splitRanges(innerSkel, 0, innerSkel.length)
+            .map(([s, e]) => innerSkel.slice(s, e).trim())
+            .filter(t => t && !/^['"]/.test(t));
+          settings.permissionDefaults.push({
+            rel, names: [...names, ...bare.map(t => t.split('.').pop())],
+            dynamic: bare.some(t => !/^[\w.]+$/.test(t))
+          });
+        } else {
+          settings.permissionDefaults.push({ rel, names: null, dynamic: true });
+        }
+      }
+    }
+    const mw = /\bMIDDLEWARE\s*=\s*([[(])/.exec(info.skeleton);
+    if (mw) {
+      const open = mw.index + mw[0].length - 1;
+      const [, close] = balancedRange(info.skeleton, open, info.skeleton.length);
+      const entries = stringLiterals(info.code.slice(open + 1, close));
+      settings.loginMiddleware.push({
+        rel, present: entries.some(s => s.endsWith('LoginRequiredMiddleware'))
+      });
+    }
+    const root = /\bROOT_URLCONF\s*=\s*(['"])([^'"]+)\1/.exec(info.code);
+    if (root && !settings.rootUrlconf) settings.rootUrlconf = resolveModule(root[2], rel);
+  }
+  // Settings modules that disagree leave the upstream guard undecided.
+  const loginMiddleware = settings.loginMiddleware.length && settings.loginMiddleware.every(s => s.present)
+    ? settings.loginMiddleware[0] : null;
+  const permissionDefault = (() => {
+    const found = settings.permissionDefaults;
+    if (!found.length) return null;
+    const key = (s) => s.dynamic || !s.names ? 'dynamic' : [...s.names].sort().join(',');
+    return found.every(s => key(s) === key(found[0])) ? found[0] : { rel: found[0].rel, names: null, dynamic: true };
+  })();
+
+  /** Verdict for a DRF permission list: protected / unprotected / unknown / partial (read-only anonymous). */
+  const judgePermissions = (names, source) => {
+    const RESTRICTING = new Set(['IsAuthenticated', 'IsAdminUser', 'DjangoModelPermissions', 'DjangoObjectPermissions']);
+    const PARTIAL = new Set(['IsAuthenticatedOrReadOnly', 'DjangoModelPermissionsOrAnonReadOnly']);
+    if (names === null) return { auth: 'unknown', evidence: `permission classes in ${source} could not be read` };
+    if (names.length === 0) return { auth: 'unprotected', evidence: `empty permission_classes in ${source} (no permission required)` };
+    const restricting = names.find(n => RESTRICTING.has(n));
+    if (restricting) return { auth: 'protected', evidence: `${restricting} in ${source}` };
+    const partial = names.find(n => PARTIAL.has(n));
+    if (partial) return { auth: 'partial', evidence: `${partial} in ${source} allows anonymous reads` };
+    if (names.every(n => n === 'AllowAny')) return { auth: 'unprotected', evidence: `AllowAny in ${source}` };
+    return { auth: 'unknown', evidence: `custom permission class ${names.join(', ')} in ${source} is not recognised` };
+  };
+
+  /** A partial verdict covers mutating methods only; reads stay unknown. */
+  const settlePartial = (verdict, methods) => {
+    if (verdict.auth !== 'partial') return verdict;
+    const mutating = methods.filter(m => MUTATING_METHODS.has(m));
+    if (methods.length && mutating.length === methods.length) {
+      return { auth: 'protected', evidence: verdict.evidence.replace(' allows anonymous reads', ' requires auth for writes') };
+    }
+    if (!mutating.length) return { auth: 'unknown', evidence: verdict.evidence };
+    const perMethod = {};
+    for (const m of methods) {
+      perMethod[m] = MUTATING_METHODS.has(m)
+        ? { auth: 'protected', evidence: verdict.evidence.replace(' allows anonymous reads', ' requires auth for writes') }
+        : { auth: 'unknown', evidence: verdict.evidence };
+    }
+    return { auth: 'unknown', evidence: verdict.evidence, perMethod };
+  };
+
+  /** Names in a permission_classes list/tuple argument or attribute value. */
+  const permissionNames = (codeText, skelText) => {
+    const trimmed = skelText.trim();
+    if (!/^[[(]/.test(trimmed)) return null;
+    const open = skelText.indexOf(trimmed[0]);
+    const [, close] = balancedRange(skelText, open, skelText.length);
+    if (skelText.slice(close + 1).trim()) return null;
+    return splitRanges(skelText, open + 1, close)
+      .map(([s, e]) => skelText.slice(s, e).trim())
+      .filter(Boolean)
+      .map(t => (/^[\w.]+$/.test(t) ? t.split('.').pop() : null));
+  };
+
+  /** True when a function body turns anonymous callers away. */
+  const bodyRejectsAnonymous = (bodySkel) => {
+    const lines = bodySkel.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const cond = lines[i].match(/^(\s*)if\s+(.*):\s*(.*)$/);
+      if (!cond) continue;
+      const subject = /\brequest\.user\.(?:is_authenticated|is_anonymous|is_staff|is_superuser)\b|\brequest\.user\.has_perm\s*\(/;
+      if (!subject.test(cond[2])) continue;
+      const negative = /\bnot\b/.test(cond[2]) || /\bis_anonymous\b/.test(cond[2]) && !/\bnot\b/.test(cond[2]);
+      if (!negative) continue;
+      let branch = cond[3];
+      const indent = cond[1].length;
+      for (let j = i + 1; j < lines.length && (!lines[j].trim() || indentOf(lines[j]) > indent); j++) branch += '\n' + lines[j];
+      if (/\breturn\b|\braise\b/.test(branch) &&
+          /\bredirect\s*\(|\bHttpResponseForbidden\b|\bPermissionDenied\b|\b40[13]\b|\bJsonResponse\b|\bHttpResponse\b/.test(branch)) return true;
+    }
+    return false;
+  };
+
+  const GUARD_DECORATORS = new Set(['login_required', 'permission_required', 'staff_member_required']);
+  const KNOWN_MIXINS = new Set(['LoginRequiredMixin', 'PermissionRequiredMixin', 'UserPassesTestMixin']);
+  const VIEW_BASES = new Set(['View', 'TemplateView', 'ListView', 'DetailView', 'CreateView', 'UpdateView',
+    'DeleteView', 'FormView', 'RedirectView', 'ArchiveIndexView', 'YearArchiveView', 'MonthArchiveView',
+    'WeekArchiveView', 'DayArchiveView', 'TodayArchiveView', 'DateDetailView', 'GenericView']);
+  const DRF_BASES = new Set(['APIView', 'GenericAPIView', 'ViewSet', 'GenericViewSet', 'ModelViewSet',
+    'ReadOnlyModelViewSet', 'ListAPIView', 'CreateAPIView', 'RetrieveAPIView', 'UpdateAPIView',
+    'DestroyAPIView', 'ListCreateAPIView', 'RetrieveUpdateAPIView', 'RetrieveDestroyAPIView',
+    'RetrieveUpdateDestroyAPIView']);
+
+  /**
+   * What a dotted expression in a file refers to:
+   * { kind: 'function'|'class', def } | { kind: 'module', rel } |
+   * { kind: 'external', dotted } | { kind: 'unknown', why }
+   */
+  const resolveChain = (parts, info, depth = 0) => {
+    if (depth > 6 || !parts.length) return { kind: 'unknown', why: 'reference is too deep to follow' };
+    const [first, ...rest] = parts;
+    if (!rest.length) {
+      const fn = info.functions.get(first);
+      if (fn) return { kind: 'function', def: fn };
+      const cls = info.classes.get(first);
+      if (cls) return { kind: 'class', def: cls };
+    }
+    const imp = info.imports.get(first);
+    if (!imp) {
+      // A name used without an import: a known Django/DRF name still reads as itself
+      // (the Flask scanner trusts @login_required the same way), anything else is unknown.
+      if (!rest.length && (GUARD_DECORATORS.has(first) || KNOWN_MIXINS.has(first) || VIEW_BASES.has(first) || DRF_BASES.has(first))) {
+        return { kind: 'external', dotted: first };
+      }
+      return { kind: 'unknown', why: `${parts.join('.')} is not defined or imported in ${info.rel}` };
+    }
+    if (imp.orig) {
+      // from module import orig[.rest]
+      if (!rest.length) {
+        const modInfo = imp.moduleRel ? infoOf(imp.moduleRel) : null;
+        const fn = modInfo?.functions.get(imp.orig);
+        if (fn) return { kind: 'function', def: fn };
+        const cls = modInfo?.classes.get(imp.orig);
+        if (cls) return { kind: 'class', def: cls };
+        if (imp.submoduleRel) return { kind: 'module', rel: imp.submoduleRel };
+        return { kind: 'external', dotted: `${imp.moduleDotted}.${imp.orig}`.replace(/^\.+/, '') };
+      }
+      if (imp.submoduleRel) return resolveChain(rest, infoOf(imp.submoduleRel), depth + 1);
+      const modInfo = imp.moduleRel ? infoOf(imp.moduleRel) : null;
+      const cls = modInfo?.classes.get(imp.orig);
+      if (cls && rest.length === 1) return { kind: 'class', def: cls, attr: rest[0] };
+      return { kind: 'external', dotted: `${imp.moduleDotted}.${imp.orig}.${rest.join('.')}`.replace(/^\.+/, '') };
+    }
+    // import module[.sub] [as first]
+    if (!rest.length) return imp.moduleRel ? { kind: 'module', rel: imp.moduleRel } : { kind: 'external', dotted: imp.moduleDotted };
+    if (imp.moduleRel) {
+      const modInfo = infoOf(imp.moduleRel);
+      const fn = rest.length === 1 ? modInfo.functions.get(rest[0]) : null;
+      if (fn) return { kind: 'function', def: fn };
+      const cls = rest.length === 1 ? modInfo.classes.get(rest[0]) : null;
+      if (cls) return { kind: 'class', def: cls };
+      const subRel = resolveModule(imp.moduleDotted + '.' + rest[0], info.rel) ||
+        resolveModule(rest[0], imp.moduleRel);
+      if (subRel && rest.length > 1) return resolveChain(rest.slice(1), infoOf(subRel), depth + 1);
+      if (subRel) return { kind: 'module', rel: subRel };
+    }
+    return { kind: 'external', dotted: `${imp.moduleDotted}.${rest.join('.')}` };
+  };
+
+  /** Last segment of what a name refers to, following import aliases. */
+  const effectiveLast = (parts, info) => {
+    const resolved = resolveChain(parts, info);
+    if (resolved.kind === 'external') return resolved.dotted.split('.').pop();
+    if (resolved.kind === 'function' || resolved.kind === 'class') return resolved.def.name;
+    return parts[parts.length - 1];
+  };
+
+  /** The guard a decorator declares, or null. `onClass` for class decorators. */
+  const decoratorGuard = (dec, info, methods) => {
+    const parts = dec.name.split('.');
+    const resolved = resolveChain(parts, info);
+    const last = resolved.kind === 'external' ? resolved.dotted.split('.').pop() : parts[parts.length - 1];
+    const isLocalShadow = resolved.kind === 'function' || resolved.kind === 'class';
+    if (GUARD_DECORATORS.has(last) && !isLocalShadow) {
+      return { auth: 'protected', evidence: `@${last} decorator` };
+    }
+    if (last === 'user_passes_test' && !isLocalShadow) {
+      return /is_authenticated|is_staff|is_superuser|has_perm/.test(dec.argsSkel)
+        ? { auth: 'protected', evidence: '@user_passes_test decorator' }
+        : { auth: 'unknown', evidence: '@user_passes_test test could not be read' };
+    }
+    if (last === 'method_decorator' && !isLocalShadow) {
+      const inner = dec.argsSkel.match(/\b(login_required|permission_required|staff_member_required)\b/);
+      if (!inner) return null;
+      const named = dec.argsCode.match(/\bname\s*=\s*['"](\w+)['"]/);
+      if (!named || named[1] === 'dispatch') return { auth: 'protected', evidence: `@method_decorator(${inner[1]})` };
+      const method = named[1].toUpperCase();
+      if (methods.length && methods.every(m => m === method)) {
+        return { auth: 'protected', evidence: `@method_decorator(${inner[1]}, name='${named[1]}')` };
+      }
+      const perMethod = {};
+      for (const m of methods) {
+        perMethod[m] = m === method
+          ? { auth: 'protected', evidence: `@method_decorator(${inner[1]}, name='${named[1]}')` }
+          : { auth: 'unknown', evidence: `@method_decorator(${inner[1]}) covers only ${named[1]}` };
+      }
+      return { auth: 'unknown', evidence: `@method_decorator(${inner[1]}) covers only ${named[1]}`, perMethod };
+    }
+    if (extraAuth && extraAuth.test(dec.name)) return { auth: 'protected', evidence: `@${last} decorator` };
+    return null;
+  };
+
+  /** Methods a decorator list restricts a view to, or null when unrestricted. */
+  const decoratorMethods = (decorators) => {
+    for (const dec of decorators) {
+      const last = dec.name.split('.').pop();
+      if (last === 'require_POST') return ['POST'];
+      if (last === 'require_GET') return ['GET'];
+      if (last === 'require_safe') return ['GET', 'HEAD'];
+      if (last === 'require_http_methods' || last === 'api_view') {
+        const listed = stringLiterals(dec.argsCode).map(s => s.toUpperCase()).filter(m => HTTP_METHODS.includes(m));
+        if (listed.length) return listed;
+      }
+    }
+    return null;
+  };
+
+  const judgeFunction = (fn, methods) => {
+    const info = infoOf(fn.rel);
+    const isApiView = fn.decorators.some(d => effectiveLast(d.name.split('.'), info) === 'api_view');
+    for (const dec of fn.decorators) {
+      const last = effectiveLast(dec.name.split('.'), info);
+      if (last === 'permission_classes') {
+        if (!isApiView) continue; // a plain Django view never runs DRF permissions
+        const names = permissionNames(dec.argsCode, dec.argsSkel);
+        return settlePartial(judgePermissions(names && names.every(Boolean) ? names : null, `@permission_classes on ${fn.name}`), methods);
+      }
+      const guard = decoratorGuard(dec, info, methods);
+      if (guard) return guard;
+    }
+    if (isApiView) {
+      if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings' };
+      return settlePartial(judgePermissions(permissionDefault.names, `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`), methods);
+    }
+    if (bodyRejectsAnonymous(fn.bodySkel)) return { auth: 'protected', evidence: `auth check in ${fn.name} (${fn.rel})` };
+    return { auth: 'unprotected', evidence: `no auth decorator on ${fn.name} (${fn.rel})` };
+  };
+
+  /** Attribute assignment inside a class body: { code, skel } of the value, or null. */
+  const classAttr = (cls, attr) => {
+    const m = new RegExp(`^[ \\t]+${attr}\\s*(?::[^=\\n]+)?=\\s*`, 'm').exec(cls.bodySkel);
+    if (!m) return null;
+    const from = m.index + m[0].length;
+    const first = cls.bodySkel[from];
+    if (first === '[' || first === '(' || first === '{') {
+      const [, close] = balancedRange(cls.bodySkel, from, cls.bodySkel.length);
+      return { code: cls.bodyCode.slice(from, close + 1), skel: cls.bodySkel.slice(from, close + 1) };
+    }
+    const lineEnd = cls.bodySkel.indexOf('\n', from);
+    const to = lineEnd === -1 ? cls.bodySkel.length : lineEnd;
+    return { code: cls.bodyCode.slice(from, to), skel: cls.bodySkel.slice(from, to) };
+  };
+
+  /** Methods a class defines handlers for (get/post/...), at class-body indent. */
+  const classHandlerMethods = (cls) => {
+    const found = [];
+    for (const m of cls.bodySkel.matchAll(/^[ \t]+(?:async[ \t]+)?def[ \t]+(get|post|put|patch|delete|head|options)[ \t]*\(/gm)) {
+      found.push(m[1].toUpperCase());
+    }
+    return [...new Set(found)];
+  };
+
+  const judgeClassInner = (cls, methods, depth = 0, seen = new Set()) => {
+    const key = `${cls.rel}#${cls.name}`;
+    if (depth > 6 || seen.has(key)) return { auth: 'unknown', evidence: `class hierarchy of ${cls.name} could not be followed` };
+    seen = new Set(seen).add(key);
+    const info = infoOf(cls.rel);
+
+    for (const dec of cls.decorators) {
+      const guard = decoratorGuard(dec, info, methods);
+      if (guard) return guard;
+    }
+
+    const bases = cls.bases.map(expr => {
+      const parts = expr.match(/^[\w.]+/)?.[0].split('.') || [];
+      const resolved = resolveChain(parts, info);
+      return { expr, last: resolved.kind === 'external' ? resolved.dotted.split('.').pop() : (parts[parts.length - 1] || ''), resolved };
+    });
+    const isDrf = bases.some(b => DRF_BASES.has(b.last)) ||
+      bases.some(b => b.resolved.kind === 'class' && judgeClassIsDrf(b.resolved.def, depth, seen));
+    // dispatch() decorated or checking the caller itself guards every method.
+    const dispatchDec = cls.bodySkel.match(/((?:^[ \t]*@[^\n]*\n)+)[ \t]*(?:async[ \t]+)?def[ \t]+dispatch[ \t]*\(/m);
+    if (dispatchDec && /\b(?:login_required|permission_required|staff_member_required)\b/.test(dispatchDec[1])) {
+      return { auth: 'protected', evidence: `auth decorator on ${cls.name}.dispatch (${cls.rel})` };
+    }
+    const dispatchDef = /^[ \t]*(?:async[ \t]+)?def[ \t]+dispatch[ \t]*\(/m.exec(cls.bodySkel);
+    const dispatchBody = dispatchDef
+      ? pyFunctionBody(cls.bodySkel, dispatchDef.index + dispatchDef[0].search(/def\s/)) : '';
+    if (dispatchDef && bodyRejectsAnonymous(dispatchBody)) {
+      return { auth: 'protected', evidence: `auth check in ${cls.name}.dispatch (${cls.rel})` };
+    }
+    // A dispatch() that never calls super().dispatch() bypasses the mixin and
+    // DRF permission checks that live in dispatch: they cannot be shown to apply.
+    const dispatchOverride = Boolean(dispatchDef) && !/\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/.test(dispatchBody);
+    const overrideUnknown = { auth: 'unknown', evidence: `${cls.name}.dispatch overrides dispatch without calling super().dispatch() (${cls.rel})` };
+
+    const permissionAttr = classAttr(cls, 'permission_classes');
+    if (permissionAttr && (isDrf || !bases.some(b => VIEW_BASES.has(b.last)))) {
+      const names = permissionNames(permissionAttr.code, permissionAttr.skel);
+      const verdict = settlePartial(judgePermissions(names && names.every(Boolean) ? names : null, `permission_classes on ${cls.name} (${cls.rel})`), methods);
+      return dispatchOverride && verdict.auth === 'protected' ? overrideUnknown : verdict;
+    }
+
+    let unknown = null;
+    let blockedBy = null; // a base whose dispatch runs before a later mixin's
+    for (const base of bases) {
+      if (KNOWN_MIXINS.has(base.last) && base.resolved.kind !== 'class') {
+        if (base.last === 'PermissionRequiredMixin' &&
+            !classAttr(cls, 'permission_required') && !/^[ \t]+def[ \t]+get_permission_required[ \t]*\(/m.test(cls.bodySkel)) {
+          unknown = unknown || { auth: 'unknown', evidence: `PermissionRequiredMixin on ${cls.name} without a permission_required attribute` };
+          continue;
+        }
+        if (base.last === 'UserPassesTestMixin' && !/^[ \t]+def[ \t]+test_func[ \t]*\(/m.test(cls.bodySkel)) {
+          unknown = unknown || { auth: 'unknown', evidence: `UserPassesTestMixin on ${cls.name} without test_func` };
+          continue;
+        }
+        if (dispatchOverride) { unknown = unknown || overrideUnknown; continue; }
+        if (!blockedBy) return { auth: 'protected', evidence: `${base.last} on ${cls.name} (${cls.rel})` };
+        if (blockedBy === 'unknown') {
+          unknown = unknown || { auth: 'unknown', evidence: `${base.last} on ${cls.name} sits behind a base class that could not be resolved` };
+        }
+        // Behind a known View base the mixin's dispatch never runs: not a guard.
+        continue;
+      }
+      if (base.resolved.kind === 'class') {
+        const verdict = judgeClass(base.resolved.def, methods, depth + 1, seen);
+        if (verdict.auth === 'protected' && dispatchOverride) unknown = unknown || overrideUnknown;
+        else if (verdict.auth === 'protected' && !blockedBy) {
+          return { auth: 'protected', evidence: `${verdict.evidence}, inherited by ${cls.name}` };
+        }
+        if (verdict.auth === 'unknown') unknown = unknown || verdict;
+        if (!blockedBy) blockedBy = verdict.auth === 'unknown' ? 'unknown' : 'view';
+        continue;
+      }
+      if (VIEW_BASES.has(base.last) || DRF_BASES.has(base.last) || base.last === 'AccessMixin') {
+        if (!blockedBy) blockedBy = 'view';
+        continue;
+      }
+      if (base.last === 'object') continue;
+      // An external base we cannot read may guard, or may shadow a later mixin.
+      unknown = unknown || { auth: 'unknown', evidence: `base class ${base.expr} of ${cls.name} could not be resolved` };
+      if (!blockedBy) blockedBy = 'unknown';
+    }
+    if (unknown) return unknown;
+
+    if (isDrf) {
+      if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings' };
+      const verdict = settlePartial(judgePermissions(permissionDefault.names, `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`), methods);
+      return dispatchOverride && verdict.auth === 'protected' ? overrideUnknown : verdict;
+    }
+    return { auth: 'unprotected', evidence: `no auth mixin or decorator on ${cls.name} (${cls.rel})` };
+  };
+
+  /** judgeClassInner, with handler-method guards overlaid per method. */
+  const judgeClass = (cls, methods, depth = 0, seen = new Set()) => {
+    const verdict = judgeClassInner(cls, methods, depth, seen);
+    if (verdict.auth === 'protected' || !methods.length) return verdict;
+    const guarded = new Set();
+    for (const m of cls.bodySkel.matchAll(/((?:^[ \t]*@[^\n]*\n)+)[ \t]*(?:async[ \t]+)?def[ \t]+(get|post|put|patch|delete|head|options)[ \t]*\(/gm)) {
+      if (/\b(?:login_required|permission_required|staff_member_required)\b/.test(m[1])) guarded.add(m[2].toUpperCase());
+    }
+    if (!guarded.size) return verdict;
+    if (methods.every(m => guarded.has(m))) {
+      return { auth: 'protected', evidence: `auth decorator on ${cls.name} handler methods (${cls.rel})` };
+    }
+    const perMethod = {};
+    for (const m of methods) {
+      perMethod[m] = guarded.has(m)
+        ? { auth: 'protected', evidence: `auth decorator on ${cls.name}.${m.toLowerCase()} (${cls.rel})` }
+        : (verdict.perMethod?.[m] || verdict);
+    }
+    return { ...verdict, perMethod };
+  };
+
+  const judgeClassIsDrf = (cls, depth, seen) => {
+    if (depth > 6 || seen.has(`${cls.rel}#${cls.name}`)) return false;
+    const info = infoOf(cls.rel);
+    return cls.bases.some(expr => {
+      const parts = expr.match(/^[\w.]+/)?.[0].split('.') || [];
+      if (DRF_BASES.has(effectiveLast(parts, info))) return true;
+      const resolved = resolveChain(parts, info);
+      return resolved.kind === 'class' && judgeClassIsDrf(resolved.def, depth + 1, new Set(seen).add(`${cls.rel}#${cls.name}`));
+    });
+  };
+
+  /**
+   * Judge one view expression from a URL conf.
+   * Returns { auth, evidence, methods, viewName } — methods [] means ANY.
+   */
+  const judgeView = (exprCode, exprSkel, info) => {
+    const skel = exprSkel.trim();
+    const code = exprCode.trim();
+
+    // Wrappers in the URL conf: login_required(view), permission_required('x')(view),
+    // csrf_exempt(view), require_POST(view), cache_page(60)(view), ...
+    const wrapper = skel.match(/^([\w.]+)\s*\(/);
+    if (wrapper) {
+      const [open, close] = balancedRange(skel, wrapper[0].length - 1, skel.length);
+      const innerSkel = skel.slice(open + 1, close);
+      const innerCode = code.slice(open + 1, close);
+      const rest = skel.slice(close + 1).trim();
+      const last = effectiveLast(wrapper[1].split('.'), info);
+      if (rest.startsWith('(')) {
+        // factory()(view): permission_required('app.codename')(view)
+        const [o2, c2] = balancedRange(skel, skel.indexOf('(', close), skel.length);
+        const viewSkel = skel.slice(o2 + 1, c2);
+        const viewCode = code.slice(o2 + 1, c2);
+        if (GUARD_DECORATORS.has(last) || last === 'user_passes_test') {
+          const inner = judgeView(viewCode, viewSkel, info);
+          return { ...inner, auth: 'protected', evidence: `${last}(...) wrapper in URL conf` };
+        }
+        return judgeView(viewCode, viewSkel, info);
+      }
+      if (!rest) {
+        if (GUARD_DECORATORS.has(last)) {
+          const inner = judgeView(innerCode, innerSkel, info);
+          return { ...inner, auth: 'protected', evidence: `${last}(...) wrapper in URL conf` };
+        }
+        if (last === 'require_POST' || last === 'require_GET' || last === 'require_safe' || last === 'require_http_methods') {
+          const inner = judgeView(innerCode, innerSkel, info);
+          const methods = last === 'require_POST' ? ['POST'] : last === 'require_GET' ? ['GET']
+            : last === 'require_safe' ? ['GET', 'HEAD']
+            : stringLiterals(innerCode).map(s => s.toUpperCase()).filter(m => HTTP_METHODS.includes(m));
+          // require_http_methods(['POST'], view) is not a real form; the decorator form is handled on the def.
+          return { ...inner, methods: inner.methods.length ? inner.methods : methods };
+        }
+        if (['csrf_exempt', 'csrf_protect', 'cache_page', 'never_cache', 'gzip_page', 'vary_on_cookie'].includes(last)) {
+          return judgeView(innerCode, innerSkel, info);
+        }
+        if (last === 'login_not_required') {
+          const inner = judgeView(innerCode, innerSkel, info);
+          return { ...inner, loginNotRequired: true };
+        }
+      }
+    }
+
+    // Class-based view: HomeView.as_view() / views.HomeView.as_view({'get': 'list'})
+    const asView = skel.match(/^([\w.]+)\.as_view\s*\(/);
+    if (asView) {
+      const [open, close] = balancedRange(skel, asView[0].length - 1, skel.length);
+      const dictKeys = stringLiterals(code.slice(open + 1, close)).map(s => s.toUpperCase()).filter(m => HTTP_METHODS.includes(m));
+      const resolved = resolveChain(asView[1].split('.'), info);
+      if (resolved.kind === 'class') {
+        const handlerMethods = classHandlerMethods(resolved.def);
+        const methods = dictKeys.length ? dictKeys : handlerMethods;
+        const verdict = judgeClass(resolved.def, methods);
+        return { ...verdict, methods, viewName: resolved.def.name };
+      }
+      if (resolved.kind === 'external') {
+        const last = resolved.dotted.split('.').pop();
+        if (VIEW_BASES.has(last) || DRF_BASES.has(last)) {
+          const methods = dictKeys;
+          if (DRF_BASES.has(last)) {
+            if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings', methods, viewName: last };
+            const verdict = settlePartial(judgePermissions(permissionDefault.names, `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`), methods);
+            return { ...verdict, methods, viewName: last };
+          }
+          return { auth: 'unprotected', evidence: `Django generic view ${last} without an auth mixin`, methods, viewName: last };
+        }
+      }
+      return { auth: 'unknown', evidence: `view class ${asView[1]} could not be resolved`, methods: dictKeys, viewName: asView[1] };
+    }
+
+    if (/^lambda\b/.test(skel)) {
+      return bodyRejectsAnonymous(skel)
+        ? { auth: 'protected', evidence: 'auth check in lambda view', methods: [], viewName: 'lambda' }
+        : { auth: 'unprotected', evidence: 'lambda view without an auth check', methods: [], viewName: 'lambda' };
+    }
+
+    if (/^[\w.]+$/.test(skel)) {
+      if (/(^|\.)admin\.site\.urls$/.test(skel) || skel === 'admin.site.urls') {
+        return { auth: 'protected', evidence: 'Django admin site (staff login required)', methods: [], viewName: skel };
+      }
+      const resolved = resolveChain(skel.split('.'), info);
+      if (resolved.kind === 'function') {
+        const methods = decoratorMethods(resolved.def.decorators) || [];
+        const verdict = judgeFunction(resolved.def, methods);
+        const loginNotRequired = resolved.def.decorators.some(d => effectiveLast(d.name.split('.'), infoOf(resolved.def.rel)) === 'login_not_required');
+        return { ...verdict, methods, viewName: resolved.def.name, loginNotRequired };
+      }
+      if (resolved.kind === 'class') {
+        // A class referenced without as_view() is not a callable view; judge it anyway, cautiously.
+        const methods = classHandlerMethods(resolved.def);
+        const verdict = judgeClass(resolved.def, methods);
+        return { ...verdict, methods, viewName: resolved.def.name };
+      }
+      return { auth: 'unknown', evidence: `view ${skel} could not be resolved`, methods: [], viewName: skel };
+    }
+
+    return { auth: 'unknown', evidence: 'view expression could not be read', methods: [], viewName: code.slice(0, 60) };
+  };
+
+  const record = (route, info, index) => {
+    const line = lineAt(info.code, index);
+    const methods = route.methods.length ? route.methods : ['ANY'];
+    const verdictFor = (method) => route.perMethod?.[method] || route;
+    for (const method of methods) {
+      const verdict = verdictFor(method);
+      if (Array.isArray(ctx.routes)) {
+        ctx.routes.push({
+          method, path: route.path, line, framework: 'Django', file: info.rel,
+          auth: verdict.auth, evidence: verdict.evidence
+        });
+      }
+    }
+    const exposed = methods.filter(m => verdictFor(m).auth !== 'protected');
+    if (!exposed.length) return;
+    const snippet = (info.lines[line - 1] || '').trim();
+    const unknown = exposed.some(m => verdictFor(m).auth === 'unknown');
+    const evidence = verdictFor(exposed[0]).evidence;
+    if (ADMIN_ROUTE_PATTERNS.some(p => p.test(route.path))) {
+      findings.push({
+        ruleId: 'AUTH-001', severity: 'CRITICAL', file: info.rel, line, snippet,
+        ...(unknown ? { confidence: 'LOW' } : {}),
+        title: `Django Admin Route Missing Authentication: ${exposed.join('/')} ${route.path}`,
+        description: `Django view for "${route.path}" (${route.viewName}) has no login/permission guard shown to apply: ${evidence}.`,
+        remediation: 'Add @login_required or @permission_required to the view, LoginRequiredMixin/PermissionRequiredMixin to the class, or permission_classes = [IsAuthenticated] for a DRF view.'
+      });
+    } else {
+      const mutating = exposed.filter(m => MUTATING_METHODS.has(m));
+      if (mutating.length && !isPublicByDesign(route.path)) {
+        const signup = mutating.length === 1 && mutating[0] === 'POST' && /\/(?:users?|accounts?|members?|customers?)\/?$/i.test(route.path);
+        findings.push({
+          ruleId: 'AUTH-002', severity: signup ? 'MEDIUM' : 'HIGH', file: info.rel, line, snippet,
+          ...(unknown || signup ? { confidence: 'LOW' } : {}),
+          title: `State-Modifying Route Without Auth: ${mutating.join('/')} ${route.path}`,
+          description: `Django view for "${mutating.join('/')} ${route.path}" (${route.viewName}) changes state but has no guard shown to apply: ${evidence}.` +
+            (signup ? ' A POST to this path is usually account registration, which is public by design; confirm it cannot set privileged fields such as a role.' : ''),
+          remediation: 'Add @login_required or @permission_required to the view, LoginRequiredMixin/PermissionRequiredMixin to the class, or permission_classes = [IsAuthenticated] for a DRF view.'
+        });
+      }
+    }
+  };
+
+  /** Expand one list of URL entries under a prefix. `stack` guards include cycles. */
+  const expandEntries = (entries, info, prefix, stack) => {
+    for (const { start, end } of entries) {
+      const entrySkel = info.skeleton.slice(start, end).trim();
+      const entryCode = info.code.slice(start, end).trim();
+      if (!entrySkel) continue;
+      const lead = info.skeleton.slice(start, end).search(/\S/);
+      const index = start + (lead === -1 ? 0 : lead);
+
+      const call = entrySkel.match(/^(path|re_path|url)\s*\(/);
+      if (!call) {
+        // A referenced pattern list, router.urls, static()/media helpers, anything dynamic.
+        if (/^[\w.]+$/.test(entrySkel)) {
+          const local = info.urlLists.get(entrySkel);
+          if (local) { expandEntries(local, info, prefix, stack); continue; }
+          const resolved = resolveChain(entrySkel.split('.'), info);
+          if (resolved.kind === 'module') { expandModule(resolved.rel, prefix, stack, info, index); continue; }
+        }
+        if (/\bstatic\s*\(|\bmedia\b/.test(entrySkel)) continue;
+        record({
+          path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: entryCode.slice(0, 60),
+          evidence: 'URL pattern could not be read (dynamic urlpatterns)'
+        }, info, index);
+        continue;
+      }
+
+      const open = entrySkel.indexOf('(', call[0].length - 1);
+      const [, close] = balancedRange(entrySkel, open, entrySkel.length);
+      const args = splitRanges(entrySkel, open + 1, close)
+        .map(([s, e]) => ({ skel: entrySkel.slice(s, e), code: entryCode.slice(s, e) }));
+      if (args.length < 2) continue;
+      const routeLiteral = stringLiteral(args[0].code);
+      const routePart = routeLiteral === null ? null
+        : call[1] === 'path' ? routeLiteral : regexPath(routeLiteral);
+      const routePath = routePart === null ? joinPath(prefix, '<dynamic>') : joinPath(prefix, routePart);
+      const view = args[1];
+
+      const includeCall = view.skel.trim().match(/^include\s*\(/);
+      if (includeCall) {
+        expandInclude(view, info, routePath === '/' ? '' : routePath.replace(/\/$/, ''), stack, index);
+        continue;
+      }
+      if (routePart === null) {
+        record({
+          path: routePath, auth: 'unknown', methods: [], viewName: view.code.trim().slice(0, 60),
+          evidence: 'route path is not a string literal'
+        }, info, index);
+        continue;
+      }
+      let verdict = judgeView(view.code, view.skel, info);
+      if (loginMiddleware && verdict.auth !== 'protected' && !verdict.loginNotRequired) {
+        verdict = { ...verdict, auth: 'protected', evidence: `LoginRequiredMiddleware in ${loginMiddleware.rel}` };
+      }
+      record({ path: routePath, ...verdict }, info, index);
+    }
+  };
+
+  const expandModule = (rel, prefix, stack, fromInfo, index) => {
+    const info = rel ? infoOf(rel) : null;
+    if (!info || !info.urlpatterns) {
+      record({
+        path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: rel || 'include target',
+        evidence: 'included URL conf could not be found'
+      }, fromInfo, index);
+      return;
+    }
+    if (stack.includes(rel)) {
+      record({
+        path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: rel,
+        evidence: 'include() cycle in URL confs'
+      }, fromInfo, index);
+      return;
+    }
+    expandEntries(info.urlpatterns, info, prefix, [...stack, rel]);
+  };
+
+  const expandInclude = (view, info, prefix, stack, index) => {
+    const skel = view.skel.trim();
+    const code = view.code.trim();
+    const open = skel.indexOf('(');
+    const [, close] = balancedRange(skel, open, skel.length);
+    const args = splitRanges(skel, open + 1, close)
+      .map(([s, e]) => ({ skel: skel.slice(s, e), code: code.slice(s, e) }));
+    if (!args.length) return;
+    let target = args[0];
+    // include((patterns, app_name), namespace='x')
+    if (/^\s*\(/.test(target.skel)) {
+      const tOpen = target.skel.indexOf('(');
+      const [, tClose] = balancedRange(target.skel, tOpen, target.skel.length);
+      const inner = splitRanges(target.skel, tOpen + 1, tClose)
+        .map(([s, e]) => ({ skel: target.skel.slice(s, e), code: target.code.slice(s, e) }));
+      if (inner.length) target = inner[0];
+    }
+    const literal = stringLiteral(target.code);
+    if (literal !== null) {
+      expandModule(resolveModule(literal, info.rel), prefix, stack, info, index);
+      return;
+    }
+    if (/^\s*\[/.test(target.skel)) {
+      const listOpen = target.skel.indexOf('[');
+      const [, listClose] = balancedRange(target.skel, listOpen, target.skel.length);
+      // Entries are offsets into the include argument; rebase them onto the file
+      // by expanding a synthetic info view is overkill — parse entry text directly.
+      const base = info.code.indexOf(target.code.trim());
+      const entries = splitRanges(target.skel, listOpen + 1, listClose)
+        .map(([s, e]) => ({ start: (base === -1 ? index : base) + s, end: (base === -1 ? index : base) + e }));
+      expandEntries(entries, info, prefix, stack);
+      return;
+    }
+    const expr = target.skel.trim();
+    // include(router.urls): DRF router routes are out of scope for this version
+    if (/\brouter\b.*\.urls$/.test(expr) || /\.urls$/.test(expr) && !resolveChain(expr.split('.'), info).rel) {
+      const resolved = resolveChain(expr.split('.'), info);
+      if (resolved.kind !== 'module') {
+        record({
+          path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: expr,
+          evidence: 'router.urls routes are not resolved in this version'
+        }, info, index);
+        return;
+      }
+    }
+    if (/^[\w.]+$/.test(expr)) {
+      const local = info.urlLists.get(expr);
+      if (local) { expandEntries(local, info, prefix, stack); return; }
+      const parts = expr.split('.');
+      if (parts[parts.length - 1] === 'urlpatterns') {
+        const resolved = resolveChain(parts.slice(0, -1), info);
+        if (resolved.kind === 'module') { expandModule(resolved.rel, prefix, stack, info, index); return; }
+      }
+      const resolved = resolveChain(parts, info);
+      if (resolved.kind === 'module') { expandModule(resolved.rel, prefix, stack, info, index); return; }
+    }
+    record({
+      path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: expr.slice(0, 60),
+      evidence: 'include() target could not be resolved'
+    }, info, index);
+  };
+
+  // Roots are URL confs nobody includes; an included conf is expanded under its prefix only.
+  const urlconfs = pyRels.filter(rel => infoOf(rel).urlpatterns);
+  const included = new Set();
+  for (const rel of urlconfs) {
+    const info = infoOf(rel);
+    for (const m of info.code.matchAll(/\binclude\s*\(\s*(['"])([^'"]+)\1/g)) {
+      const target = resolveModule(m[2], rel);
+      if (target) included.add(target);
+    }
+  }
+  let roots = urlconfs.filter(rel => !included.has(rel));
+  if (!roots.length && settings.rootUrlconf) roots = [settings.rootUrlconf];
+  if (!roots.length) roots = urlconfs;
+  for (const rel of roots) {
+    const info = infoOf(rel);
+    expandEntries(info.urlpatterns, info, '', [rel]);
+    if (info.dynamicUrlpatterns) {
+      record({
+        path: '/', auth: 'unknown', methods: [], viewName: 'urlpatterns',
+        evidence: 'urlpatterns is built dynamically and could not be read fully'
+      }, info, Math.max(0, info.skeleton.search(/\burlpatterns\s*\+?=/)));
+    }
+  }
+  return findings;
+}
