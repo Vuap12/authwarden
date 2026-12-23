@@ -227,15 +227,18 @@ function createResolver(project, extraAuth) {
     return null;
   };
 
-  /** Imported names of a file: local name -> { file, exported (null: default) }. */
+  /** Imported names of a file: local name -> { file, exported (null: default, '*': namespace) }. */
   const importsOf = (file) => {
     if (importMemo.has(file)) return importMemo.get(file);
     const out = new Map();
-    for (const m of getCode(file).matchAll(/\bimport\s+(?:([A-Za-z_$][\w$]*)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*['"]([^'"]+)['"]/g)) {
-      const target = resolveSpec(file, m[3]);
+    for (const m of getCode(file).matchAll(/\bimport\s+(?:([A-Za-z_$][\w$]*)\s*,?\s*)?(?:\*\s+as\s+([A-Za-z_$][\w$]*)|\{([^}]*)\})?\s*from\s*['"]([^'"]+)['"]/g)) {
+      const target = resolveSpec(file, m[4]);
       if (!target) continue;
       if (m[1]) out.set(m[1], { file: target, exported: null });
-      for (const part of (m[2] || '').split(',')) {
+      // import * as user from './user': user.whoami() names the whoami export of that file.
+      // `import type * as user` is type-only and cannot be called, so it stays unprotected.
+      if (m[2] && m[1] !== 'type') out.set(m[2], { file: target, exported: '*' });
+      for (const part of (m[3] || '').split(',')) {
         const [orig, alias] = part.trim().split(/\s+as\s+/);
         if (orig) out.set((alias || orig).trim(), { file: target, exported: orig.trim() === 'default' ? null : orig.trim() });
       }
@@ -247,6 +250,13 @@ function createResolver(project, extraAuth) {
   /** Where a function is declared, following imports and barrel files: { file, from, to, async } or null. */
   const locate = (file, name, depth = 0) => {
     if (depth > 4) return null;
+    // user.whoami(): only a namespace import makes the member a helper of another file
+    const member = name?.match(/^([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)$/);
+    if (member) {
+      const imported = importsOf(file).get(member[1]);
+      if (!imported || imported.exported !== '*') return null;
+      return locate(imported.file, member[2] === 'default' ? null : member[2], depth + 1);
+    }
     const skel = getSkeleton(file) || '';
     const own = findFunction(skel, name);
     if (own) return { file, ...own };
@@ -314,8 +324,8 @@ function createResolver(project, extraAuth) {
   const calls = (file, skel, hops, self = null, stops = undefined, swallowed = null) => {
     const out = [];
     let tries = swallowed;
-    for (const m of skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
-      const name = m[1];
+    for (const m of skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)?)\s*\(/g)) {
+      const name = m[1].replace(/\s+/g, '');
       if (name === self || NOT_A_CALLEE.test(name)) continue;
       const v = judge(file, name, hops);
       if (!v) continue;
@@ -344,7 +354,8 @@ function createResolver(project, extraAuth) {
     const names = new Set(found.map(c => c.name));
     const out = [];
     if (!names.size) return out;
-    for (const m of skel.matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)(?:\s*:\s*[^=;\n]+?)?\s*=(?![=>])\s*(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(/g)) {
+    for (const m of skel.matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)(?:\s*:\s*[^=;\n]+?)?\s*=(?![=>])\s*(?:await\s+)?([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)?)\s*\(/g)) {
+      m[2] = m[2].replace(/\s+/g, '');
       if (names.has(m[2])) out.push(...patternBindings(m[1]));
     }
     return out;

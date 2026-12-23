@@ -195,3 +195,17 @@ test('package.json imports: a target that is not one project file is not followe
   }
   await isReported({ ...files, 'package.json': '{ "dependencies": { "next": "16.5.2" }, "imports": { "#lib/*": "./lib/*.ts" }' });
 });
+
+test('row 6: the safe shape is protected', async () => {
+  await isProtected({
+    'app/actions.ts': action('await user.whoami();', '', "import * as user from '../lib/user';"),
+    'lib/user.ts': THROWING
+  });
+});
+
+test('row 6: the unsafe shape is still reported', async () => {
+  await isReported({
+    'app/actions.ts': action('await user.whoami();', '', "import * as user from '../lib/user';"),
+    'lib/user.ts': NULLABLE
+  });
+});
