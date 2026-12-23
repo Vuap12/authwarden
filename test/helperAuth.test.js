@@ -148,3 +148,50 @@ test('a helper that returns the known caller first and throws otherwise protects
     'lib/user.ts': "import { auth } from './auth';\nexport async function whoami() {\n  const session = await auth();\n  if (session) return session.user.id;\n  throw new Error('Unauthorized');\n}\n"
   });
 });
+
+test('row 9: the safe shape is protected', async () => {
+  await isProtected({
+    'package.json': '{"dependencies":{"next":"16.5.2"},"imports":{"#lib/*":"./lib/*.ts"}}',
+    'app/actions.ts': action('await whoami();', '#lib/user'),
+    'lib/user.ts': THROWING
+  });
+});
+
+test('row 9: the unsafe shape is still reported', async () => {
+  await isReported({
+    'package.json': '{"dependencies":{"next":"16.5.2"},"imports":{"#lib/*":"./lib/*.ts"}}',
+    'app/actions.ts': action('await whoami();', '#lib/user'),
+    'lib/user.ts': NULLABLE
+  });
+});
+
+const withImports = (imports) => JSON.stringify({ dependencies: { next: '16.5.2' }, imports });
+
+test('package.json imports: the most specific entry decides which file is judged', async () => {
+  const files = { 'app/actions.ts': action('await whoami();', '#lib/user'), 'lib/user.ts': THROWING, 'other/user.ts': NULLABLE };
+  await isProtected({ ...files, 'package.json': withImports({ '#*': './other/*.ts', '#lib/*': './lib/*.ts' }) });
+  await isReported({ ...files, 'package.json': withImports({ '#*': './lib/user.ts', '#lib/*': './other/*.ts' }) });
+  // an entry without a wildcard wins over every pattern
+  await isProtected({ ...files, 'package.json': withImports({ '#lib/*': './other/*.ts', '#lib/user': './lib/user.ts' }) });
+  await isReported({ ...files, 'package.json': withImports({ '#lib/*': './lib/*.ts', '#lib/user': './other/user.ts' }) });
+  // a compiled name maps to its source
+  await isProtected({ ...files, 'package.json': withImports({ '#lib/*': './lib/*.js' }) });
+});
+
+test('package.json imports: only the nearest package.json counts', async () => {
+  const files = {
+    'apps/web/app/actions.ts': action('await whoami();', '#lib/user'),
+    'apps/web/lib/user.ts': THROWING,
+    'lib/user.ts': THROWING
+  };
+  await isProtected({ ...files, 'apps/web/package.json': withImports({ '#lib/*': './lib/*.ts' }) }, /apps\/web\/lib\/user\.ts/);
+  await isReported({ ...files, 'package.json': withImports({ '#lib/*': './lib/*.ts' }), 'apps/web/package.json': withImports(undefined) });
+});
+
+test('package.json imports: a target that is not one project file is not followed', async () => {
+  const files = { 'app/actions.ts': action('await whoami();', '#lib/user'), 'lib/user.ts': THROWING };
+  for (const target of [null, 'some-package/*', '../lib/*.ts', ['./lib/*.ts'], { development: './lib/*.ts', default: './prod/*.ts' }]) {
+    await isReported({ ...files, 'package.json': withImports({ '#*': './lib/user.ts', '#lib/*': target }) });
+  }
+  await isReported({ ...files, 'package.json': '{ "dependencies": { "next": "16.5.2" }, "imports": { "#lib/*": "./lib/*.ts" }' });
+});

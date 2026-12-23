@@ -1,5 +1,5 @@
 import path from 'path';
-import { getCode, getSkeleton, balancedRange, bodyBraceAfter } from '../utils/fileContext.js';
+import { readText, getCode, getSkeleton, balancedRange, bodyBraceAfter } from '../utils/fileContext.js';
 import { bodyEnforces, identityVariables, patternBindings, swallowingTries, IDENTITY_CALL, LOOKUP_ARGS } from './authContext.js';
 
 /**
@@ -152,12 +152,49 @@ function beforeFirstExit(skel, identities) {
   return skel;
 }
 
+/**
+ * The path "imports" in package.json gives a "#" specifier, relative to that package.json, or null.
+ * As in Node.js, an exact key wins, then the pattern with the longest part before its "*". Only a single
+ * "./" target is read: with conditions or fallbacks, which file runs depends on the environment.
+ */
+function importsTarget(imports, spec) {
+  let best = null;
+  for (const [key, target] of Object.entries(imports || {})) {
+    const star = key.indexOf('*');
+    if (star === -1) {
+      if (key !== spec) continue;
+      best = { target, matched: '' };
+      break;
+    }
+    const tail = key.slice(star + 1);
+    if (spec.length < key.length || !spec.startsWith(key.slice(0, star)) || !spec.endsWith(tail)) continue;
+    if (best && (best.star > star || (best.star === star && best.length > key.length))) continue;
+    best = { target, star, length: key.length, matched: spec.slice(star, spec.length - tail.length) };
+  }
+  if (typeof best?.target !== 'string' || !best.target.startsWith('./')) return null;
+  return best.target.split('*').join(best.matched);
+}
+
 function createResolver(project, extraAuth) {
   const files = project?.filesByRel || new Map();
   const memo = new Map(); // file -> Map(name -> verdict)
   const importMemo = new Map();
+  const packageMemo = new Map(); // package.json -> its "imports"
 
-  /** The project file an import specifier names: relative, or through the "@/" and "~/" aliases. */
+  const packageImports = (pkg) => {
+    if (!packageMemo.has(pkg)) {
+      let imports = null;
+      try {
+        imports = JSON.parse(readText(pkg))?.imports;
+      } catch {
+        // unreadable: its aliases are not followed
+      }
+      packageMemo.set(pkg, imports);
+    }
+    return packageMemo.get(pkg);
+  };
+
+  /** The project file an import specifier names: relative, through "@/" and "~/", or a "#" alias of package.json. */
   const resolveSpec = (from, spec) => {
     const dir = path.posix.dirname(relOf(from));
     let bases = [];
@@ -168,6 +205,14 @@ function createResolver(project, extraAuth) {
         const prefix = d === '.' ? '' : d + '/';
         bases.push(prefix + spec.slice(2), prefix + 'src/' + spec.slice(2));
         if (d === '.' || d === '/') break;
+      }
+    } else if (spec.startsWith('#')) {
+      // Only the nearest package.json counts, even when it has no "imports"
+      for (let d = dir; ; d = path.posix.dirname(d)) {
+        const pkg = files.get(path.posix.join(d, 'package.json'));
+        const target = pkg && importsTarget(packageImports(pkg), spec);
+        if (target) bases = [path.posix.join(d, target)];
+        if (pkg || d === '.' || d === '/') break;
       }
     }
     for (const base of bases) {
