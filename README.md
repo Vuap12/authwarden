@@ -387,6 +387,7 @@ The current result is 45 of 45 vulnerable cases detected and 1 false positive in
     - an auth SDK's admin API;
     - a rejection that has nothing to do with the caller.
   - Middleware written inline is judged by what it does, not by the words it contains.
+  - In JavaScript and TypeScript handlers the check must run before the first database write that every request reaches.
   - Optional auth does not count: `auth.optional`, `{ auth: false }`, `auth({ authRequired: false })`, `.unless({ path })` for the listed paths, `Depends(get_current_user_optional)`, `HTTPBearer(auto_error=False)`, `@jwt_required(optional=True)`, `@PreAuthorize("permitAll()")`.
 - The guard is shown to apply to this route:
   - Next.js middleware:

@@ -98,6 +98,45 @@ function unconditional(skel) {
   return out;
 }
 
+// A database write: db.post.create(...), prisma.user.update(...), db.insert(posts), supabase.from('posts').delete()
+const DB_WRITE = /(?<![\w$.])(?:db|prisma|database|\w*Prisma|prismaClient|drizzle)(?:\s*\.\s*([\w$]+))?\s*\.\s*(?:create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany|insert|insertOne|insertMany|updateOne|deleteOne)\s*\(|\.\s*from\s*\([^()]*\)\s*\.\s*(?:insert|update|upsert|delete)\s*\(/g;
+// Bookkeeping that may come before the check: audit and rate-limit rows, expired sessions
+const BOOKKEEPING = /log|audit|attempt|rate|limit|metric|event|analytic|session|token|visit/i;
+
+/** Blanks the bodies of functions declared inside a body: they run when called, not where they are written. */
+function withoutInnerFunctions(skel) {
+  let out = skel;
+  for (const m of skel.matchAll(/=>\s*|\bfunction\b[^({]*\(/g)) {
+    let from = m.index + m[0].length;
+    if (m[0].endsWith('(')) {
+      from = bodyBraceAfter(skel, balancedRange(skel, from - 1)[1]);
+      if (from === -1) continue;
+    }
+    const to = skel[from] === '{' ? balancedRange(skel, from)[1] + 1 : expressionEnd(skel, from);
+    out = out.slice(0, from) + blank(out.slice(from, to)) + out.slice(to);
+  }
+  return out;
+}
+
+/**
+ * { start, end } of the first database write that every request reaches, or null. Writes inside a
+ * branch or an inner function are left out: whether they run before a later check is not known.
+ */
+export function firstWrite(skel) {
+  if (!DB_WRITE.test(skel)) { DB_WRITE.lastIndex = 0; return null; }
+  DB_WRITE.lastIndex = 0;
+  // Inner functions first: a write in `if (session) save(() => ...)` is in neither view
+  const inner = withoutInnerFunctions(skel);
+  const straight = unconditional(skel);
+  for (const m of inner.matchAll(DB_WRITE)) {
+    if (m[1] && BOOKKEEPING.test(m[1])) continue;
+    if (straight.slice(m.index, m.index + m[0].length) !== m[0]) continue; // in a branch
+    // The arguments are evaluated first: create({ data: { userId: (await requireUser()).id } })
+    return { start: m.index, end: expressionEnd(skel, m.index) };
+  }
+  return null;
+}
+
 /**
  * The part of a helper that runs before it can hand control back: up to the end of its first return.
  * `if (!cookie) return null; await verifyToken(cookie)` lets a request without a cookie through.
@@ -227,9 +266,9 @@ function createResolver(project, extraAuth) {
   };
 
   /** Calls in a body to helpers that say something about the caller: [{ name, kind, file, start }]. */
-  const calls = (file, skel, hops, self = null, stops = undefined) => {
+  const calls = (file, skel, hops, self = null, stops = undefined, swallowed = null) => {
     const out = [];
-    let tries = null;
+    let tries = swallowed;
     for (const m of skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
       const name = m[1];
       if (name === self || NOT_A_CALLEE.test(name)) continue;
@@ -270,8 +309,8 @@ function createResolver(project, extraAuth) {
    * The helper whose check protects a body: "currentUserId()" or "currentUserId() (lib/user.ts)".
    * null when the body calls none, or calls one and ignores its answer.
    */
-  const check = (file, skel, code) => {
-    const found = calls(file, unconditional(skel), MAX_HOPS);
+  const check = (file, skel, code, options = {}) => {
+    const found = calls(file, unconditional(skel), MAX_HOPS, null, undefined, options.swallowed);
     if (!found.length) return null;
     const label = (c) => `${c.name}()` + (c.file === file ? '' : ` (${relOf(c.file)})`);
     const throwing = found.find(c => c.kind === 'throws');
@@ -279,7 +318,7 @@ function createResolver(project, extraAuth) {
     for (const c of found) {
       const ids = boundIdentities(skel, [c]);
       if (!ids.length) continue;
-      if (bodyEnforces(skel, code, extraAuth, { identities: ids })) return label(c);
+      if (bodyEnforces(skel, code, extraAuth, { ...options, identities: ids })) return label(c);
       // const denied = await requireStaff(); if (denied) return denied;
       if (c.kind === 'responds' && ids.some(id => new RegExp(`\\bif\\s*\\(\\s*${esc(id)}(?:\\s+instanceof\\s+[\\w$]+)?\\s*\\)\\s*\\{?\\s*return\\s+${esc(id)}(?![\\w$])`).test(skel))) return label(c);
     }

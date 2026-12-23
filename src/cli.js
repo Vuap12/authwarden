@@ -319,8 +319,9 @@ function printRoutes(scanResult, options) {
   }
 
   console.log('');
-  const proxyOnly = summary.proxyOnly ? ` (${summary.proxyOnly} by Proxy only)` : '';
-  console.log(colors.bold(`Route inventory: ${summary.total} route(s), ${summary.protected} protected${proxyOnly}, ${summary.unprotected} without detected auth, ${summary.unknown || 0} unknown`));
+  // Proxy-only routes get their own number: counting them as protected makes the total look better than it is
+  const proxyOnly = summary.proxyOnly || 0;
+  console.log(colors.bold(`Route inventory: ${summary.total} route(s), ${summary.protected - proxyOnly} protected${proxyOnly ? `, ${proxyOnly} Proxy only` : ''}, ${summary.unprotected} without detected auth, ${summary.unknown || 0} unknown`));
   console.log(colors.gray('─'.repeat(72)));
   if (routes.length === 0) {
     console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, FastAPI, Flask, ASP.NET Core, Spring).'));
