@@ -148,3 +148,17 @@ test('a helper that returns the known caller first and throws otherwise protects
     'lib/user.ts': "import { auth } from './auth';\nexport async function whoami() {\n  const session = await auth();\n  if (session) return session.user.id;\n  throw new Error('Unauthorized');\n}\n"
   });
 });
+
+test('row 6: the safe shape is protected', async () => {
+  await isProtected({
+    'app/actions.ts': action('await user.whoami();', '', "import * as user from '../lib/user';"),
+    'lib/user.ts': THROWING
+  });
+});
+
+test('row 6: the unsafe shape is still reported', async () => {
+  await isReported({
+    'app/actions.ts': action('await user.whoami();', '', "import * as user from '../lib/user';"),
+    'lib/user.ts': NULLABLE
+  });
+});
