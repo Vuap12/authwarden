@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.6
+
+### Fixed
+- An auth check that runs only after a database write no longer protects the route. `await db.post.create(...)` followed by `await requireUser()` was labelled `protected`, although the row is written before anyone is turned away. It is now reported (AUTH-004, AUTH-002, or AUTH-001 on admin routes), and the evidence names the line: `auth check runs after the database write on line 5`. This covers Server Actions, Next.js Route Handlers, Pages Router handlers and inline Express handlers, for writes through `db` / `prisma` / `drizzle` and Supabase `.from(...)`. Writes inside a branch or an inner function, and bookkeeping rows such as audit logs and rate limits, are not counted.
+
+### Changed
+- `authwarden routes` counts Proxy-only routes apart from protected ones: `2 protected, 3 Proxy only` instead of `5 protected (3 by Proxy only)`. They are the routes to review first, and the old total made them look covered. The JSON output is unchanged: `summary.protected` still includes them, with `summary.proxyOnly` next to it. (Suggested by SHAHBAZ AHMED in a comment on the Medium write-up.)
+
 ## 1.17.5
 
 ### Fixed
