@@ -6,7 +6,12 @@ import { VERSION } from '../utils/version.js';
 // printed as visible \xNN escapes instead. Tab is harmless and kept.
 const safe = (v) => String(v ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, c => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
 
-export function printTerminalReport(scanResult) {
+// LOW confidence AUTH-003 is a reading list (the owner check may sit where a static scan cannot see it).
+// Printed in full it buries the other findings, so more than this many become one line.
+const MAX_LOW_AUTH003 = 3;
+const isLowAuth003 = (f) => f.ruleId === 'AUTH-003' && f.confidence === 'LOW';
+
+export function printTerminalReport(scanResult, { showAll = false } = {}) {
   const { findings, stats, targetDir } = scanResult;
 
   // Print Banner
@@ -64,8 +69,12 @@ export function printTerminalReport(scanResult) {
     return;
   }
 
+  const low = findings.filter(isLowAuth003);
+  const collapsed = !showAll && low.length > MAX_LOW_AUTH003 ? low : [];
+
   // Print Findings
-  findings.forEach((finding, idx) => {
+  findings.forEach((finding) => {
+    if (collapsed.length && isLowAuth003(finding)) return;
     let sevBadge;
     if (finding.severity === 'CRITICAL') {
       sevBadge = badge('CRITICAL', colors.bgRed, colors.bold);
@@ -106,6 +115,14 @@ export function printTerminalReport(scanResult) {
     console.log('');
   });
 
+  if (collapsed.length) {
+    const files = new Set(collapsed.map(f => f.file)).size;
+    console.log(` ${badge('REVIEW', colors.bgCyan, colors.black)} ${colors.bold('AUTH-003')}: ${colors.bold(collapsed.length)} possible BOLA / IDOR finding(s) with LOW confidence in ${files} file(s), not listed here`);
+    console.log(`   ${colors.gray('Detail:')}   A record is read or changed by an id from the request and no owner check was found next to it. Many are fine: the check may be elsewhere.`);
+    console.log(`   ${colors.gray('List:')}     add ${colors.cyan('--show-all')}. They still count in the summary and for --fail-on, and are in the JSON, SARIF, Markdown and HTML reports.`);
+    console.log('');
+  }
+
   // Summary Metrics
   const criticals = findings.filter(f => f.severity === 'CRITICAL').length;
   const highs = findings.filter(f => f.severity === 'HIGH').length;
@@ -118,7 +135,7 @@ export function printTerminalReport(scanResult) {
     (highs > 0 ? colors.yellow(colors.bold(`${highs} High `)) : '') +
     (mediums > 0 ? colors.blue(`${mediums} Medium `) : '') +
     (lows > 0 ? colors.gray(`${lows} Low `) : '') +
-    `• ${findings.length} total finding(s)`);
+    `• ${findings.length} total finding(s)${collapsed.length ? `, ${collapsed.length} not listed` : ''}`);
   console.log(colors.gray(' ──────────────────────────────────────────────────────────────────────────'));
   console.log('');
 }

@@ -152,3 +152,14 @@ test('a comparison with a secret that may not be set makes the route unknown', a
   await is('protected', use('token !== `Bearer ${process.env.API_KEY}`'));
   await is('protected', `if (req.headers.get('x-key') !== process.env.API_KEY) ${NO}\n  ${WRITE}`);
 });
+
+test('a second condition next to a direct auth call makes the route unknown', async () => {
+  for (const cond of ['!(await auth()) && settings.private', 'settings.private && !(await auth())', '!(await getServerSession(options)) && settings.private', '!(await auth())?.user && !isPublic(req)']) {
+    const { route, found } = await inline(`if (${cond}) ${NO}\n  ${WRITE}`);
+    assert.equal(route.auth, 'unknown', cond);
+    assert.equal(found[0].confidence, 'LOW', cond);
+  }
+  for (const cond of ['!(await auth())', '!(await auth()) && !(await getApiKey(req))', '!(await auth()) && !apiKey', '!(await auth()) || settings.closed']) {
+    await is('protected', `if (${cond}) ${NO}\n  ${WRITE}`);
+  }
+});
