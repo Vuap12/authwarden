@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- The terminal report shows more than three `AUTH-003` findings with LOW confidence as one line with their number, so they no longer bury the other findings. `--show-all` lists them. Nothing else changes: they count in the summary and for `--fail-on`, and JSON, SARIF, Markdown and HTML reports contain every finding.
+
+### Fixed
+- A missed finding: a second condition next to an auth call in the same `if` was labelled `protected`. `if (!(await auth()) && settings.private) return 401` lets anonymous callers through when the setting is off; the route is now `unknown`, as 1.17.7 already does for `!session && settings.private`.
+
 ## 1.17.7
 
 ### Added

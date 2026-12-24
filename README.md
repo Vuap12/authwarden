@@ -320,6 +320,7 @@ Fine-tune your build pipeline failure thresholds:
 - `--baseline <file>`: Suppress historical known vulnerabilities so CI only blocks newly added issues. A finding matches a baseline entry by rule, file and code snippet (not line number, so moving code does not break the match). Each entry absorbs one finding, so a new copy of a baselined line is still reported.
 - `--save-baseline <file>`: Create a baseline snapshot file from the current scan findings.
 - `--watch`: Real-time developer watch mode that re-scans files instantaneously upon save.
+- `--show-all`: List every finding in the terminal, also when there are many `AUTH-003` with `LOW` confidence.
 - `--untrusted`: Treat the scanned repository as input only (see [Scanning Code You Do Not Trust](#-scanning-code-you-do-not-trust)).
 - `--staged`: Scan a snapshot of the git index, that is, the content that would be committed, restricted to staged files.
 - `--online`: Query OSV.dev for every pinned dependency version (sends package names and versions only).
@@ -348,6 +349,8 @@ You can create an optional `.authwardenrc.json` in your repository root to confi
 ### 6. 🎚️ Confidence Levels
 
 Every finding carries a `confidence` (`HIGH`, `MEDIUM`, `LOW`) and a CWE id, shown in the terminal, JSON and SARIF (`precision`) output. `HIGH` means an exact pattern or configuration value; `LOW` means a naming or proximity heuristic that needs review. Run `authwarden rules` to see the level for each rule.
+
+`AUTH-003` (BOLA / IDOR) with `LOW` confidence is a list to review, and most entries turn out fine: the owner check is often somewhere a static scan cannot see. When there are more than three, the terminal shows one line with their number instead of each finding. `--show-all` lists them. They still count in the summary and for `--fail-on`, and JSON, SARIF, Markdown and HTML reports always contain every finding.
 
 ---
 

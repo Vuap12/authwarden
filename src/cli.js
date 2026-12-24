@@ -40,7 +40,7 @@ export async function cli(args = []) {
   // Parse options and positional target argument. A mistyped flag (--stagd) or a flag left
   // without its value must stop the run: ignoring it silently changes what gets scanned or gated.
   const valFlags = new Set(['--format', '--output', '--fail-on', '--baseline', '--save-baseline', '--config']);
-  const boolFlags = new Set(['--watch', '--staged', '--online', '--untrusted', '--verify']);
+  const boolFlags = new Set(['--watch', '--staged', '--online', '--untrusted', '--verify', '--show-all']);
   const positionals = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -140,6 +140,7 @@ export async function cli(args = []) {
     ignoreRules: config.ignoreRules || [],
     ignorePaths: config.ignorePaths || [],
     rulesDir: config.rulesDir || null,
+    showAll: args.includes('--show-all'),
     untrusted
   };
 
@@ -213,7 +214,7 @@ export async function cli(args = []) {
     } else if (options.format === 'html') {
       outputText = generateHtml(scanResult);
     } else {
-      printTerminalReport(scanResult);
+      printTerminalReport(scanResult, options);
     }
 
     if (options.output && outputText) {
@@ -275,7 +276,7 @@ async function startWatchMode(targetDir, options) {
         res.findings = newFindings;
         res.suppressedBaselineCount = suppressedCount;
       }
-      printTerminalReport(res);
+      printTerminalReport(res, options);
     } catch (e) {
       console.error(colors.red(`Scan error: ${e.message}`));
     }
@@ -369,6 +370,7 @@ ${colors.bold('USAGE:')}
 ${colors.bold('OPTIONS:')}
   --watch             Continuous watch mode: re-scans instantly upon file save
   --format <type>     Output format: terminal (default), html, sarif, markdown, json
+  --show-all          Terminal: list every finding, also when many AUTH-003 have LOW confidence
   --output <file>     Write report output to specified file
   --fail-on <level>   Threshold to exit with status 1: critical, high (default), medium, low
   --baseline <file>   Filter out historical findings from baseline file
