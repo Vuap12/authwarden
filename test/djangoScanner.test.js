@@ -476,3 +476,292 @@ test('Django: findings fire for admin and mutating unprotected routes, unknown a
   const mystery = r.findings.find(f => f.ruleId === 'AUTH-001' && /mystery/.test(f.title));
   assert.equal(mystery?.confidence, 'LOW');
 });
+
+test('DRF: inherited permission_classes wins over the settings default, get_permissions is unknown', async () => {
+  const r = await scan({
+    'api/views.py': L(
+      'from rest_framework.permissions import AllowAny, IsAuthenticated',
+      'from rest_framework.views import APIView',
+      '',
+      'class BaseAllowView(APIView):',
+      '    permission_classes = [AllowAny]',
+      '',
+      'class InheritedAllowView(BaseAllowView):',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class BaseEmptyView(APIView):',
+      '    permission_classes = []',
+      '',
+      'class InheritedEmptyView(BaseEmptyView):',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class PlainBase:',
+      '    permission_classes = [AllowAny]',
+      '',
+      'class MixedBaseView(PlainBase, APIView):',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class BaseAuthView(APIView):',
+      '    permission_classes = [IsAuthenticated]',
+      '',
+      'class InheritedAuthView(BaseAuthView):',
+      '    def get(self, request):',
+      '        pass',
+      '',
+      'class OverrideView(APIView):',
+      '    permission_classes = [IsAuthenticated]',
+      '    def get_permissions(self):',
+      "        if self.request.method == 'GET':",
+      '            return [AllowAny()]',
+      '        return super().get_permissions()',
+      '    def get(self, request):',
+      '        pass',
+      '',
+      'class BaseOverrideView(APIView):',
+      '    def get_permissions(self):',
+      '        return [AllowAny()]',
+      '',
+      'class ChildOfOverrideView(BaseOverrideView):',
+      '    permission_classes = [IsAuthenticated]',
+      '    def get(self, request):',
+      '        pass'
+    ),
+    'api/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      "    path('inherited-allow/', views.InheritedAllowView.as_view()),",
+      "    path('inherited-empty/', views.InheritedEmptyView.as_view()),",
+      "    path('mixed-base/', views.MixedBaseView.as_view()),",
+      "    path('inherited-auth/', views.InheritedAuthView.as_view()),",
+      "    path('override/', views.OverrideView.as_view()),",
+      "    path('child-override/', views.ChildOfOverrideView.as_view()),",
+      ']'
+    ),
+    'project/settings.py': L(
+      'REST_FRAMEWORK = {',
+      "    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],",
+      '}'
+    )
+  });
+  // An inherited AllowAny / [] is the view's permission_classes: the settings
+  // default must not override it back to protected.
+  assert.equal(route(r, '/inherited-allow/', 'POST')?.auth, 'unprotected');
+  assert.equal(route(r, '/inherited-empty/', 'POST')?.auth, 'unprotected');
+  assert.equal(route(r, '/mixed-base/', 'POST')?.auth, 'unprotected');
+  assert.equal(route(r, '/inherited-auth/', 'GET')?.auth, 'protected');
+  // A get_permissions() override decides at runtime: unknown, never protected.
+  assert.equal(route(r, '/override/', 'GET')?.auth, 'unknown');
+  assert.equal(route(r, '/child-override/', 'GET')?.auth, 'unknown');
+});
+
+test('DRF: a local variable named permission_classes is not a class attribute', async () => {
+  const r = await scan({
+    'api/views.py': L(
+      'from rest_framework.permissions import IsAuthenticated',
+      'from rest_framework.views import APIView',
+      '',
+      'class LocalVarView(APIView):',
+      '    def post(self, request):',
+      '        permission_classes = [IsAuthenticated]',
+      '        return self.create(request)',
+      '',
+      'class ClassAttrView(APIView):',
+      '    permission_classes = [IsAuthenticated]',
+      '    def post(self, request):',
+      '        pass'
+    ),
+    'api/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      "    path('local-var/', views.LocalVarView.as_view()),",
+      "    path('class-attr/', views.ClassAttrView.as_view()),",
+      ']'
+    )
+  });
+  // No settings default to fall back on: the local variable guards nothing.
+  assert.equal(route(r, '/local-var/', 'POST')?.auth, 'unknown');
+  assert.equal(route(r, '/class-attr/', 'POST')?.auth, 'protected');
+});
+
+test('Django: LoginRequiredMiddleware does not protect DRF views or unresolved views', async () => {
+  const r = await scan({
+    'app/views.py': L(
+      'from django.contrib.auth.decorators import login_not_required',
+      'from django.utils.decorators import method_decorator',
+      'from django.views.generic import TemplateView',
+      'from rest_framework.decorators import api_view, permission_classes',
+      'from rest_framework.permissions import AllowAny',
+      'from rest_framework.views import APIView',
+      '',
+      'def dashboard(request):',
+      '    pass',
+      '',
+      'class OpenApiView(APIView):',
+      '    permission_classes = [AllowAny]',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class DefaultApiView(APIView):',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      "@api_view(['POST'])",
+      '@permission_classes([AllowAny])',
+      'def open_api(request):',
+      '    pass',
+      '',
+      "@method_decorator(login_not_required, name='dispatch')",
+      'class LandingView(TemplateView):',
+      '    pass',
+      '',
+      '@method_decorator(login_not_required)',
+      'class AboutView(TemplateView):',
+      '    pass',
+      '',
+      'class ChildLandingView(LandingView):',
+      '    pass'
+    ),
+    'app/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      "    path('dashboard/', views.dashboard),",
+      "    path('open-api/', views.OpenApiView.as_view()),",
+      "    path('default-api/', views.DefaultApiView.as_view()),",
+      "    path('open-fn/', views.open_api),",
+      "    path('landing/', views.LandingView.as_view()),",
+      "    path('about/', views.AboutView.as_view()),",
+      "    path('child-landing/', views.ChildLandingView.as_view()),",
+      "    path('missing/', views.not_defined),",
+      ']'
+    ),
+    'project/settings.py': L(
+      'MIDDLEWARE = [',
+      "    'django.contrib.auth.middleware.AuthenticationMiddleware',",
+      "    'django.contrib.auth.middleware.LoginRequiredMiddleware',",
+      ']',
+      'REST_FRAMEWORK = {',
+      "    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.AllowAny'],",
+      '}'
+    )
+  });
+  assert.equal(route(r, '/dashboard/')?.auth, 'protected');
+  // DRF sets login_required = False on APIViews, so the middleware skips them.
+  assert.equal(route(r, '/open-api/', 'POST')?.auth, 'unprotected');
+  assert.equal(route(r, '/default-api/', 'POST')?.auth, 'unprotected');
+  assert.equal(route(r, '/open-fn/', 'POST')?.auth, 'unprotected');
+  // @method_decorator(login_not_required, ...) is the class-based opt-out.
+  assert.equal(route(r, '/landing/')?.auth, 'unprotected');
+  assert.equal(route(r, '/about/')?.auth, 'unprotected');
+  assert.equal(route(r, '/child-landing/')?.auth, 'unprotected');
+  // A view that cannot be found stays unknown; the middleware cannot be shown
+  // to guard a view we cannot see (it may opt out or be a DRF view).
+  assert.equal(route(r, '/missing/')?.auth, 'unknown');
+});
+
+test('Django: only a pure top-level rejecting request.user check protects', async () => {
+  const r = await scan({
+    'app/views.py': L(
+      'from django.conf import settings',
+      'from django.http import HttpResponse, HttpResponseForbidden, JsonResponse',
+      'from django.shortcuts import redirect',
+      '',
+      'def strict_only(request):',
+      '    if not request.user.is_authenticated and settings.STRICT:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def positive_branch(request):',
+      '    if request.user.is_authenticated and not request.GET:',
+      '        return JsonResponse(personal_items(request))',
+      '    return JsonResponse(public_items())',
+      '',
+      'def branch_check(request):',
+      "    if request.method == 'GET':",
+      '        if not request.user.is_authenticated:',
+      '            return JsonResponse({}, status=403)',
+      '        return JsonResponse(private_items())',
+      '    Post.objects.create(title=request.POST)',
+      '    return JsonResponse({})',
+      '',
+      'def write_first(request):',
+      '    Post.objects.create(title=request.POST)',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def assigned_write_first(request):',
+      '    post = Post.objects.create(title=request.POST)',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def data_response(request):',
+      '    if not request.user.is_authenticated:',
+      "        return JsonResponse({'items': public_items()})",
+      '    return JsonResponse(private_items())',
+      '',
+      'def plain_http_data(request):',
+      '    if not request.user.is_authenticated:',
+      '        return HttpResponse(public_page())',
+      '    return HttpResponse(private_page())',
+      '',
+      'def return_first(request):',
+      "    if request.GET.get('preview'):",
+      '        return JsonResponse(public_items())',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def anonymous_403(request):',
+      '    if request.user.is_anonymous:',
+      "        return JsonResponse({'detail': 'login required'}, status=403)",
+      '    return JsonResponse(private_items())',
+      '',
+      'def staff_only(request):',
+      '    if not request.user.is_staff:',
+      '        return HttpResponseForbidden()',
+      '    return JsonResponse(private_items())',
+      '',
+      'def perm_only(request):',
+      "    if not request.user.has_perm('app.change_thing'):",
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())'
+    ),
+    'app/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      "    path('strict-only/', views.strict_only),",
+      "    path('positive-branch/', views.positive_branch),",
+      "    path('branch-check/', views.branch_check),",
+      "    path('write-first/', views.write_first),",
+      "    path('assigned-write-first/', views.assigned_write_first),",
+      "    path('data-response/', views.data_response),",
+      "    path('plain-http-data/', views.plain_http_data),",
+      "    path('return-first/', views.return_first),",
+      "    path('anonymous-403/', views.anonymous_403),",
+      "    path('staff-only/', views.staff_only),",
+      "    path('perm-only/', views.perm_only),",
+      ']'
+    )
+  });
+  // Conditional, positive, nested, late and non-rejecting checks do not guard.
+  assert.equal(route(r, '/strict-only/')?.auth, 'unprotected');
+  assert.equal(route(r, '/positive-branch/')?.auth, 'unprotected');
+  assert.equal(route(r, '/branch-check/')?.auth, 'unprotected');
+  assert.equal(route(r, '/write-first/')?.auth, 'unprotected');
+  assert.equal(route(r, '/assigned-write-first/')?.auth, 'unprotected');
+  assert.equal(route(r, '/data-response/')?.auth, 'unprotected');
+  assert.equal(route(r, '/plain-http-data/')?.auth, 'unprotected');
+  assert.equal(route(r, '/return-first/')?.auth, 'unprotected');
+  // A pure check that actually turns anonymous callers away still protects.
+  assert.equal(route(r, '/anonymous-403/')?.auth, 'protected');
+  assert.equal(route(r, '/staff-only/')?.auth, 'protected');
+  assert.equal(route(r, '/perm-only/')?.auth, 'protected');
+});
