@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.1
+
+### Fixed
+- A missed finding: a check that runs only sometimes was labelled `protected`. `if (process.env.VERCEL === '1') await verifySignature(req)` or `if (settings.private) await requireUser()`, followed by the work, is now `unknown` with LOW confidence. Conditions about the caller, the HTTP method or `NODE_ENV` are not affected, nor is a branch that makes the check and the only write itself.
+- A missed finding: ``header !== `Bearer ${process.env.CRON_SECRET}` `` without a test that the secret is set was labelled `protected`. While the variable is missing, the expected value is the text `Bearer undefined`, which anyone can send. The route is now `unknown`, also when a helper makes the comparison. `if (!secret || header !== ...)` still protects, and so does a validated `env` object instead of `process.env`.
+
 ## 1.18.0
 
 ### Changed

@@ -117,7 +117,8 @@ test('a helper that compares the request with a secret is an auth check when its
 
 test('a bearer secret in a template or a variable counts', async () => {
   await is('protected', 'const h = req.headers.get("authorization");\n  const secret = process.env.CRON_SECRET;\n  if (!secret || h !== `Bearer ${secret}`) ' + NO + `\n  ${WRITE}`);
-  await is('protected', 'const h = req.headers.get("authorization");\n  if (h !== `Bearer ${process.env.CRON_SECRET}`) ' + NO + `\n  ${WRITE}`);
+  await is('protected', 'const h = req.headers.get("authorization");\n  if (!process.env.CRON_SECRET || h !== `Bearer ${process.env.CRON_SECRET}`) ' + NO + `\n  ${WRITE}`);
+  await is('protected', 'if (req.headers.get("authorization") !== `Bearer ${env.CRON_SECRET}`) ' + NO + `\n  ${WRITE}`);
   // no secret configured: open to everyone
   assert.notEqual((await inline('const secret = process.env.CRON_SECRET;\n  if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) ' + NO + `\n  ${WRITE}`)).route.auth, 'protected');
   assert.equal((await withLib('export function look(req) {\n  if (!process.env.API_SECRET) return true;\n  return safeCompare(req.headers.get("x"), process.env.API_SECRET);\n}', `if (!look(req)) ${NO}`)).route.auth, 'unprotected');
@@ -149,7 +150,13 @@ test('a comparison with a secret that may not be set makes the route unknown', a
   assert.equal(route.auth, 'unknown');
   assert.equal(found[0].confidence, 'LOW');
   await is('protected', use('!token || token !== process.env.API_KEY'));
-  await is('protected', use('token !== `Bearer ${process.env.API_KEY}`'));
+  // the expected text is "Bearer undefined", which anyone can send
+  for (const cond of ['token !== `Bearer ${process.env.API_KEY}`', '!token || token !== `Bearer ${process.env.API_KEY}`']) {
+    const { route: r } = await inline(use(cond));
+    assert.equal(r.auth, 'unknown', cond);
+    assert.match(r.evidence, /line 5 accepts "Bearer undefined" while the secret is not set/);
+  }
+  await is('protected', use('!process.env.API_KEY || token !== `Bearer ${process.env.API_KEY}`'));
   await is('protected', `if (req.headers.get('x-key') !== process.env.API_KEY) ${NO}\n  ${WRITE}`);
 });
 
@@ -162,4 +169,31 @@ test('a second condition next to a direct auth call makes the route unknown', as
   for (const cond of ['!(await auth())', '!(await auth()) && !(await getApiKey(req))', '!(await auth()) && !apiKey', '!(await auth()) || settings.closed']) {
     await is('protected', `if (${cond}) ${NO}\n  ${WRITE}`);
   }
+});
+
+test('a helper that accepts "Bearer undefined" makes the route unknown', async () => {
+  const lib = (guard) => `export function look(req) {\n  ${guard}return req.headers.get("authorization") === \`Bearer \${process.env.CRON_SECRET}\`;\n}`;
+  assert.equal((await withLib(lib(''), `if (!look(req)) ${NO}`)).route.auth, 'unknown');
+  assert.equal((await withLib(lib('if (!process.env.CRON_SECRET) return false;\n  '), `if (!look(req)) ${NO}`)).route.auth, 'protected');
+  assert.equal((await withLib(lib(''), 'look(req);')).route.auth, 'unprotected');
+});
+
+test('a check that runs only sometimes makes the route unknown', async () => {
+  const CHECK = `const s = await auth();\n    if (!s) ${NO}`;
+  for (const cond of ["process.env.VERCEL === '1'", '!process.env.DISABLE_AUTH', 'process.env.API_KEY', 'settings.private', '!isPublic(req)']) {
+    for (const body of [`if (${cond}) await requireUser();`, `if (${cond}) {\n    ${CHECK}\n  }`]) {
+      const { route, found } = await inline(`${body}\n  ${WRITE}`);
+      assert.equal(route.auth, 'unknown', body);
+      assert.match(route.evidence, /applies only under a further condition/);
+      assert.equal(found[0].confidence, 'LOW', body);
+    }
+  }
+  for (const body of [
+    `if (process.env.NODE_ENV !== 'development') await requireUser();\n  ${WRITE}`,
+    `if (req.method !== 'GET') await requireUser();\n  ${WRITE}`,
+    `if (settings.save) {\n    await requireUser();\n    ${WRITE}\n  }`,
+    `if (admin) await requireAdmin();\n  else await requireUser();\n  ${WRITE}`,
+    `await requireUser();\n  if (settings.strict) await requireAdmin();\n  ${WRITE}`,
+    `const key = req.headers.get('x-api-key');\n  if (!key) await requireUser();\n  else await verifyApiKey(key);\n  ${WRITE}`
+  ]) await is('protected', body);
 });

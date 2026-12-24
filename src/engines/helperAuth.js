@@ -319,6 +319,39 @@ function forEveryone(skel, ids, found = null) {
   return out;
 }
 
+/**
+ * Blanks an `if` without `else` that makes a check only sometimes: if (process.env.VERCEL === '1') await verify(req).
+ * Kept: a condition about the caller, the method or NODE_ENV, and a branch that is complete in itself
+ * (it returns, or makes the only write). Calls `found` with the range of each one blanked.
+ */
+function alwaysRun(skel, code, ids, found) {
+  let out = skel;
+  for (const m of skel.matchAll(/\bif\s*\(/g)) {
+    if (out[m.index] !== 'i' || /\belse\s*$/.test(skel.slice(Math.max(0, m.index - 12), m.index))) continue;
+    const cond = rangeOf(skel, m.index + m[0].length - 1);
+    const text = code.slice(cond[0] + 1, cond[1]);
+    if (/\.method\b|\bmethod\b|\bNODE_ENV\b/.test(text)) continue;
+    const names = skel.slice(cond[0] + 1, cond[1]).match(/[A-Za-z_$][\w$]*/g) || [];
+    if (!/\bprocess\.env\./.test(text) && names.some(n => ids.has(n) || n === 'headers' || n === 'cookies' || (CREDENTIAL_NAME.test(n) && !SETTING_NAME.test(n)))) continue;
+    let k = cond[1] + 1;
+    while (/\s/.test(skel[k] || '')) k++;
+    const braced = skel[k] === '{';
+    const end = braced ? rangeOf(skel, k)[1] + 1 : expressionEnd(skel, k);
+    if (/^\s*;?\s*else\b/.test(skel.slice(end, end + 200))) continue;
+    const branch = skel.slice(k, end);
+    // the branch without its inner blocks and inner ifs
+    let own = braced ? branch.slice(1, -1) : branch;
+    for (let prev = ''; prev !== own;) { prev = own; own = own.replace(/\{[^{}]*\}/g, ' '); }
+    own = own.replace(/\bif\s*\([^\n]*/g, ' ');
+    if (/^\s*(?:return|throw)\b|[;\n}]\s*(?:return|throw)\b/.test(own)) continue;
+    const writes = (t) => [...t.matchAll(DB_WRITE)].some(w => !(w[1] && BOOKKEEPING.test(w[1])));
+    if (writes(branch) && !writes(skel.slice(end))) continue;
+    found([m.index, end]);
+    out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
+  }
+  return out;
+}
+
 const FUNCTION_START = /^\s*(?:async\b\s*)?(?:function\b|(?:<[^()]*>\s*)?\([\s\S]*?\)\s*(?::[^=]*)?=>|[A-Za-z_$][\w$]*\s*=>)/;
 const STRING_ARG = /^\s*(['"`])[^'"`]*\1\s*$/;
 
@@ -352,7 +385,8 @@ function inHandlerOfErrors(skel, at) {
 /**
  * Offset of an `if` that lets a request without a credential through while the secret is not set, or -1:
  * if (token !== process.env.API_KEY) return 401, where both sides are undefined. A test for the missing
- * value (!token, !process.env.API_KEY), a `Bearer ${...}` text and headers.get(), which gives null, are safe.
+ * value (!token, !process.env.API_KEY) and headers.get(), which gives null, are safe. So is nothing in
+ * `Bearer ${process.env.API_KEY}` but a test for the missing secret: the expected text is then "Bearer undefined".
  * `skel` gets those branches blanked.
  */
 function openWhenUnset(skel, code) {
@@ -365,24 +399,34 @@ function openWhenUnset(skel, code) {
   };
   let out = skel;
   let first = -1;
+  let text = false;
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
     const cond = rangeOf(skel, m.index + m[0].length - 1);
+    let asText = false;
     const open = code.slice(cond[0] + 1, cond[1]).split('||').some(part => {
       const sides = part.trim().split(/\s*!==?\s*/);
       if (sides.length !== 2) return false;
+      const inText = sides.map(x => (x.match(/^`[^`$]*\$\{\s*([\w$.]+)\s*\}`$/) || [])[1]).find(x => x && (/^process\.env\.\w+$/.test(x) || names.has(x)));
+      if (inText) return (asText = !absent(inText) && !(names.has(inText) && absent(names.get(inText))));
       const secret = sides.find(x => /^process\.env\.\w+$/.test(x) || names.has(x));
       const value = sides.find(x => x !== secret);
       if (!secret || !value || !/^[A-Za-z_$][\w$.?[\]'"()-]*$/.test(value)) return false;
       return !absent(secret) && !(names.has(secret) && absent(names.get(secret))) && !present(value);
     });
     if (!open) continue;
-    if (first === -1) first = m.index;
+    if (first === -1) { first = m.index; text = asText; }
     let k = cond[1] + 1;
     while (/\s/.test(skel[k] || '')) k++;
     const end = skel[k] === '{' ? rangeOf(skel, k)[1] + 1 : expressionEnd(skel, k);
     out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
   }
-  return { at: first, skel: out };
+  return { at: first, text, skel: out };
+}
+
+/** True for a helper that compares with `Bearer ${process.env.CRON_SECRET}` and never tests that the secret is set. */
+function textOfUnsetSecret(code) {
+  const m = code.match(/`[^`$]*\$\{\s*(process\.env\.\w*(?:SECRET|TOKEN|PASSWORD|KEY)\w*)\s*\}`/);
+  return Boolean(m) && !new RegExp(`!\\s*${m[1].replace(/\./g, '\\.')}(?![\\w$])`).test(code);
 }
 
 /** End of an if / else if / else chain that starts at `from`. */
@@ -680,6 +724,8 @@ function createResolver(project, extraAuth) {
     else if (nested.length || identityVariables(skel).size || readsIdentity(skel) || comparesSecret(code) || readsCookieSession(skel)) kind = 'answers';
     // if (!options?.skipAuth) { auth = await checkAuth(req); if (!auth) error = () => unauthorized(); } return { auth, error };
     if ((!kind || kind === 'answers') && refusesSome(getSkeleton(fn.file).slice(fn.from, fn.to + 1), code)) kind = 'maybe';
+    // `Bearer ${process.env.CRON_SECRET}` is "Bearer undefined" while the secret is not set
+    if (kind === 'answers' && !nested.length && textOfUnsetSecret(code)) kind = 'maybe';
     const verdict = kind ? { kind, async: fn.async, file: fn.file } : null;
     known.set(key, verdict);
     return verdict;
@@ -812,7 +858,7 @@ function createResolver(project, extraAuth) {
   const maybe = (file, body, code) => {
     const skel = withoutDeferred(body, { work: true });
     const optsOut = (x) => { const open = skel.indexOf('(', x.start); return OPTS_OUT.test(code.slice(open, rangeOf(skel, open)[1])); };
-    const c = calls(file, unconditional(skel), MAX_HOPS).find(x => x.kind === 'maybe' && !optsOut(x) && (refusalNames(skel, x).length || passesOn(skel, boundIdentities(skel, [x]))));
+    const c = calls(file, unconditional(skel), MAX_HOPS).find(x => x.kind === 'maybe' && !optsOut(x) && (turnedAway(skel, x) || refusalNames(skel, x).length || passesOn(skel, boundIdentities(skel, [x]))));
     return c ? `${c.name}()` + (c.file === file ? '' : ` (${relOf(c.file)})`) : null;
   };
 
@@ -863,9 +909,15 @@ function createResolver(project, extraAuth) {
     let at = -1;
     const every = forEveryone(awaited, ids, i => { if (at === -1) at = i; });
     if (at !== -1 && !holds(every)) return { state: 'unknown', kind: 'condition', at };
+    const skipped = [];
+    const always = alwaysRun(every, code, ids, range => skipped.push(range));
+    if (skipped.length && !holds(always)) {
+      const alone = skipped.find(([a, b]) => !holds(every.slice(0, a) + blank(every.slice(a, b)) + every.slice(b)));
+      return { state: 'unknown', kind: 'condition', at: (alone || skipped[0])[0] };
+    }
     if (/!==?/.test(every) && code.includes('process.env.')) {
       const unset = openWhenUnset(every, code);
-      if (unset.at !== -1 && !holds(unset.skel)) return { state: 'unknown', kind: 'unset', at: unset.at };
+      if (unset.at !== -1 && !holds(unset.skel)) return { state: 'unknown', kind: 'unset', at: unset.at, text: unset.text };
     }
     if (!/\bcatch\b|\bfinally\b/.test(skel)) return null;
     for (const m of skel.matchAll(DB_WRITE)) {
