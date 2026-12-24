@@ -110,6 +110,10 @@ export function scanDjango(files, ctx = {}) {
       const skelLine = info.skeletonLines[i];
       if (!skelLine.trim()) { i--; continue; }
       if (indentOf(skelLine) !== indent) break;
+      // A statement at the same indent that is not a decorator (the previous
+      // def/class) ends the search; only a decorator's closing line may sit
+      // at this indent without starting with @.
+      if (!/^\s*@/.test(skelLine) && !/^\s*[)\]},]/.test(skelLine)) break;
       // A decorator may span lines: walk up to the line that opens it.
       let start = i;
       let text = skelLine;
@@ -253,7 +257,8 @@ export function scanDjango(files, ctx = {}) {
           const [, listClose] = balancedRange(info.skeleton, listOpen, info.skeleton.length);
           const innerCode = info.code.slice(listOpen + 1, listClose);
           const innerSkel = info.skeleton.slice(listOpen + 1, listClose);
-          const names = stringLiterals(innerCode).map(s => s.split('.').pop());
+          const names = stringLiterals(innerCode).map(s =>
+            s.includes('.') && !s.startsWith('rest_framework.') ? `project:${s.split('.').pop()}` : s.split('.').pop());
           const bare = splitRanges(innerSkel, 0, innerSkel.length)
             .map(([s, e]) => innerSkel.slice(s, e).trim())
             .filter(t => t && !/^['"]/.test(t));
@@ -319,8 +324,14 @@ export function scanDjango(files, ctx = {}) {
     return { auth: 'unknown', evidence: verdict.evidence, perMethod };
   };
 
-  /** Names in a permission_classes list/tuple argument or attribute value. */
-  const permissionNames = (codeText, skelText) => {
+  /**
+   * Names in a permission_classes list/tuple argument or attribute value.
+   * A name that resolves to a project class, or to a module outside
+   * rest_framework, is not DRF's class of that name: a project's own
+   * IsAuthenticated may let everyone in, so it reads as a custom permission
+   * (unknown) rather than a guard.
+   */
+  const permissionNames = (codeText, skelText, info) => {
     const trimmed = skelText.trim();
     if (!/^[[(]/.test(trimmed)) return null;
     const open = skelText.indexOf(trimmed[0]);
@@ -329,7 +340,17 @@ export function scanDjango(files, ctx = {}) {
     return splitRanges(skelText, open + 1, close)
       .map(([s, e]) => skelText.slice(s, e).trim())
       .filter(Boolean)
-      .map(t => (/^[\w.]+$/.test(t) ? t.split('.').pop() : null));
+      .map(t => {
+        if (!/^[\w.]+$/.test(t)) return null;
+        const parts = t.split('.');
+        const last = parts[parts.length - 1];
+        if (!info) return last;
+        const resolved = resolveChain(parts, info);
+        if (resolved.kind === 'class' || resolved.kind === 'function') return `project:${last}`;
+        if (resolved.kind === 'external' && resolved.dotted.includes('.') &&
+            !resolved.dotted.startsWith('rest_framework.')) return `project:${last}`;
+        return last;
+      });
   };
 
   /**
@@ -369,7 +390,7 @@ export function scanDjango(files, ctx = {}) {
       }
       return text;
     };
-    const rejects = (exit) => Boolean(exit) && (
+    const rejects = (exit) => Boolean(exit) && !/\bif\b[\s\S]*\belse\b/.test(exit) && (
       /\braise\s+[\w.]*PermissionDenied\b/.test(exit) ||
       /\breturn\b[\s\S]*\bredirect\s*\(/.test(exit) ||
       /\breturn\b[\s\S]*\bHttpResponseForbidden\b/.test(exit) ||
@@ -380,19 +401,52 @@ export function scanDjango(files, ctx = {}) {
       const cond = lines[i].match(/^\s*if\s+(.+):\s*(.*)$/);
       if (!cond || !pureNegative(cond[1])) continue;
       // Anything already returned, raised or written before the check is not
-      // covered by it.
+      // covered by it, including a one-line `if cond: return ...` early exit.
+      // A return inside a nested function defined before the check is not an
+      // exit from this view, so nested def/class blocks are skipped.
       const before = lines.slice(1, i).join('\n');
-      if (writes.test(before) || /^\s*(?:return|raise)\b/m.test(before)) continue;
+      let earlyExit = false;
+      for (let j = 1; j < i; j++) {
+        if (!lines[j].trim()) continue;
+        if (indentOf(lines[j]) === bodyIndent && /^\s*(?:async\s+)?(?:def|class)\s/.test(lines[j])) {
+          while (j + 1 < i && (!lines[j + 1].trim() || indentOf(lines[j + 1]) > bodyIndent)) j++;
+          continue;
+        }
+        if (/\b(?:return|raise)\b/.test(lines[j])) { earlyExit = true; break; }
+      }
+      if (writes.test(before) || earlyExit) continue;
       const branchLines = cond[2] ? [cond[2]] : [];
       for (let j = i + 1; j < lines.length && (!lines[j].trim() || indentOf(lines[j]) > bodyIndent); j++) {
         branchLines.push(lines[j]);
       }
-      if (rejects(firstExit(branchLines))) return true;
+      // The branch must reject unconditionally: its first statement is the
+      // rejecting exit. A nested `if settings.STRICT: return redirect(...)`
+      // only sometimes rejects, and a write before the redirect has already
+      // happened by the time anonymous callers are turned away.
+      const firstStatement = branchLines.find(l => l.trim());
+      if (firstStatement && /^\s*(?:return|raise)\b/.test(firstStatement) &&
+          rejects(firstExit(branchLines))) return true;
     }
     return false;
   };
 
   const GUARD_DECORATORS = new Set(['login_required', 'permission_required', 'staff_member_required']);
+  // Decorators known not to guard: Django's CSRF/cache/method/header helpers,
+  // DRF's configuration decorators, transactions and schema documentation.
+  // Any other decorator on a view may be a project guard (an @authorize that
+  // answers 401 without an API key), so it makes the verdict unknown rather
+  // than unprotected.
+  const HARMLESS_DECORATORS = new Set([
+    'csrf_exempt', 'csrf_protect', 'requires_csrf_token', 'ensure_csrf_cookie',
+    'never_cache', 'cache_page', 'cache_control', 'gzip_page',
+    'vary_on_cookie', 'vary_on_headers', 'sensitive_post_parameters', 'sensitive_variables',
+    'xframe_options_exempt', 'xframe_options_deny', 'xframe_options_sameorigin',
+    'condition', 'etag', 'last_modified',
+    'require_POST', 'require_GET', 'require_safe', 'require_http_methods',
+    'login_not_required', 'api_view', 'permission_classes', 'authentication_classes',
+    'renderer_classes', 'parser_classes', 'throttle_classes', 'action',
+    'atomic', 'non_atomic_requests', 'swagger_auto_schema', 'extend_schema', 'extend_schema_view'
+  ]);
   const KNOWN_MIXINS = new Set(['LoginRequiredMixin', 'PermissionRequiredMixin', 'UserPassesTestMixin']);
   const VIEW_BASES = new Set(['View', 'TemplateView', 'ListView', 'DetailView', 'CreateView', 'UpdateView',
     'DeleteView', 'FormView', 'RedirectView', 'ArchiveIndexView', 'YearArchiveView', 'MonthArchiveView',
@@ -476,6 +530,7 @@ export function scanDjango(files, ctx = {}) {
       return { auth: 'protected', evidence: `@${last} decorator` };
     }
     if (last === 'user_passes_test' && !isLocalShadow) {
+      if (/^\s*lambda\s+\w+\s*:\s*True\s*$/.test(dec.argsSkel)) return null; // lets everyone in
       return /is_authenticated|is_staff|is_superuser|has_perm/.test(dec.argsSkel)
         ? { auth: 'protected', evidence: '@user_passes_test decorator' }
         : { auth: 'unknown', evidence: '@user_passes_test test could not be read' };
@@ -501,6 +556,39 @@ export function scanDjango(files, ctx = {}) {
     return null;
   };
 
+  /**
+   * The first decorator that might be a guard the scanner does not recognise,
+   * or null. Known guards, known-harmless decorators and @method_decorator
+   * wrapping either do not count; a project function that merely shares a
+   * guard's name (its own login_required) does count, since what it does
+   * cannot be shown.
+   */
+  const unknownDecorator = (decorators, info) => {
+    for (const dec of decorators) {
+      const parts = dec.name.split('.');
+      const resolved = resolveChain(parts, info);
+      const last = resolved.kind === 'external' ? resolved.dotted.split('.').pop() : parts[parts.length - 1];
+      if (extraAuth && extraAuth.test(dec.name)) continue;
+      if (last === 'method_decorator' && resolved.kind !== 'function' && resolved.kind !== 'class') {
+        const firstArg = dec.argsSkel.split(',')[0].trim();
+        if (/^[\w.]+$/.test(firstArg)) {
+          const innerParts = firstArg.split('.');
+          const innerResolved = resolveChain(innerParts, info);
+          const innerLast = innerResolved.kind === 'external'
+            ? innerResolved.dotted.split('.').pop() : innerParts[innerParts.length - 1];
+          if ((GUARD_DECORATORS.has(innerLast) || HARMLESS_DECORATORS.has(innerLast)) &&
+              innerResolved.kind !== 'function' && innerResolved.kind !== 'class') continue;
+        }
+        return dec;
+      }
+      if (HARMLESS_DECORATORS.has(last)) continue;
+      if ((GUARD_DECORATORS.has(last) || last === 'user_passes_test') &&
+          resolved.kind !== 'function' && resolved.kind !== 'class') continue;
+      return dec;
+    }
+    return null;
+  };
+
   /** Methods a decorator list restricts a view to, or null when unrestricted. */
   const decoratorMethods = (decorators) => {
     for (const dec of decorators) {
@@ -523,17 +611,24 @@ export function scanDjango(files, ctx = {}) {
       const last = effectiveLast(dec.name.split('.'), info);
       if (last === 'permission_classes') {
         if (!isApiView) continue; // a plain Django view never runs DRF permissions
-        const names = permissionNames(dec.argsCode, dec.argsSkel);
-        return settlePartial(judgePermissions(names && names.every(Boolean) ? names : null, `@permission_classes on ${fn.name}`), methods);
+        const names = permissionNames(dec.argsCode, dec.argsSkel, info);
+        const verdict = settlePartial(judgePermissions(names && names.every(Boolean) ? names : null, `@permission_classes on ${fn.name}`), methods);
+        // An explicit permission_classes is a settled verdict; an unknown
+        // decorator beside it does not reopen it.
+        return { ...verdict, permissionVerdict: true };
       }
       const guard = decoratorGuard(dec, info, methods);
       if (guard) return guard;
+    }
+    if (bodyRejectsAnonymous(fn.bodySkel)) return { auth: 'protected', evidence: `auth check in ${fn.name} (${fn.rel})` };
+    const unknownDec = unknownDecorator(fn.decorators, info);
+    if (unknownDec) {
+      return { auth: 'unknown', evidence: `@${unknownDec.name} decorator on ${fn.name} (${fn.rel}) is not recognised; it may guard the view` };
     }
     if (isApiView) {
       if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings' };
       return settlePartial(judgePermissions(permissionDefault.names, `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`), methods);
     }
-    if (bodyRejectsAnonymous(fn.bodySkel)) return { auth: 'protected', evidence: `auth check in ${fn.name} (${fn.rel})` };
     return { auth: 'unprotected', evidence: `no auth decorator on ${fn.name} (${fn.rel})` };
   };
 
@@ -552,6 +647,7 @@ export function scanDjango(files, ctx = {}) {
     const lines = cls.bodySkel.split('\n');
     const bodyIndent = classBodyIndent(cls);
     let offset = 0;
+    let found = null; // assigned twice, Python uses the last value; so does this
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       const atClassLevel = i === 0 || (bodyIndent !== null && indentOf(line) === bodyIndent);
@@ -562,15 +658,16 @@ export function scanDjango(files, ctx = {}) {
         const first = cls.bodySkel[from];
         if (first === '[' || first === '(' || first === '{') {
           const [, close] = balancedRange(cls.bodySkel, from, cls.bodySkel.length);
-          return { code: cls.bodyCode.slice(from, close + 1), skel: cls.bodySkel.slice(from, close + 1) };
+          found = { code: cls.bodyCode.slice(from, close + 1), skel: cls.bodySkel.slice(from, close + 1) };
+        } else {
+          const lineEnd = cls.bodySkel.indexOf('\n', from);
+          const to = lineEnd === -1 ? cls.bodySkel.length : lineEnd;
+          found = { code: cls.bodyCode.slice(from, to), skel: cls.bodySkel.slice(from, to) };
         }
-        const lineEnd = cls.bodySkel.indexOf('\n', from);
-        const to = lineEnd === -1 ? cls.bodySkel.length : lineEnd;
-        return { code: cls.bodyCode.slice(from, to), skel: cls.bodySkel.slice(from, to) };
       }
       offset += line.length + 1;
     }
-    return null;
+    return found;
   };
 
   /** Index in the class body where a method is defined at class level, or -1. */
@@ -638,6 +735,16 @@ export function scanDjango(files, ctx = {}) {
     return out;
   };
 
+  /**
+   * True when a project class is recognisably a view (a generic/DRF base or a
+   * known mixin somewhere in its hierarchy, or handler methods of its own).
+   * A project base that is none of those is a mixin whose dispatch behaviour
+   * cannot be read: it may guard, so it makes the verdict unknown.
+   */
+  const classLooksLikeView = (cls) => classHierarchy(cls).some(c =>
+    classHandlerMethods(c).length > 0 ||
+    classBases(c).some(b => VIEW_BASES.has(b.last) || DRF_BASES.has(b.last) || KNOWN_MIXINS.has(b.last)));
+
   /** True when a decorator is the LoginRequiredMiddleware opt-out for dispatch. */
   const isLoginNotRequiredDecorator = (dec, info) => {
     const last = effectiveLast(dec.name.split('.'), info);
@@ -690,10 +797,14 @@ export function scanDjango(files, ctx = {}) {
     if (isDrf && classHierarchy(cls).some(c => classMethodIndex(c, 'get_permissions') !== -1)) {
       return { auth: 'unknown', evidence: `get_permissions() is overridden on ${cls.name} or a base class (${cls.rel})` };
     }
+    if (isDrf && classHierarchy(cls).some(c =>
+        classMethodIndex(c, 'check_permissions') !== -1 || classMethodIndex(c, 'check_object_permissions') !== -1)) {
+      return { auth: 'unknown', evidence: `check_permissions() is overridden on ${cls.name} or a base class (${cls.rel})` };
+    }
 
     const permissionAttr = classAttr(cls, 'permission_classes');
     if (permissionAttr && (isDrf || !bases.some(b => VIEW_BASES.has(b.last)))) {
-      const names = permissionNames(permissionAttr.code, permissionAttr.skel);
+      const names = permissionNames(permissionAttr.code, permissionAttr.skel, info);
       const verdict = settlePartial(judgePermissions(names && names.every(Boolean) ? names : null, `permission_classes on ${cls.name} (${cls.rel})`), methods);
       return dispatchOverride && verdict.auth === 'protected' ? overrideUnknown : { ...verdict, permissionVerdict: true };
     }
@@ -736,7 +847,15 @@ export function scanDjango(files, ctx = {}) {
           return { auth: 'protected', evidence: `${verdict.evidence}, inherited by ${cls.name}` };
         }
         if (verdict.auth === 'unknown' && !verdict.permissionVerdict) unknown = unknown || verdict;
-        if (!blockedBy) blockedBy = verdict.auth === 'unknown' && !verdict.permissionVerdict ? 'unknown' : 'view';
+        // A project mixin that is not recognisably a view may guard in its
+        // dispatch (an ObjectPermissionRequiredMixin): unknown, not "no auth
+        // mixin". A recognisable plain view base stays unprotected.
+        const unknownMixin = verdict.auth === 'unprotected' && !verdict.permissionVerdict &&
+          !classLooksLikeView(base.resolved.def);
+        if (unknownMixin) {
+          unknown = unknown || { auth: 'unknown', evidence: `mixin ${base.expr} on ${cls.name} (${cls.rel}) is not recognised; it may guard the view` };
+        }
+        if (!blockedBy) blockedBy = (verdict.auth === 'unknown' || unknownMixin) && !verdict.permissionVerdict ? 'unknown' : 'view';
         continue;
       }
       if (VIEW_BASES.has(base.last) || DRF_BASES.has(base.last) || base.last === 'AccessMixin') {
@@ -758,6 +877,10 @@ export function scanDjango(files, ctx = {}) {
         : inheritedPermission;
     }
 
+    const unknownDec = unknownDecorator(cls.decorators, info);
+    if (unknownDec) {
+      return { auth: 'unknown', evidence: `@${unknownDec.name} decorator on ${cls.name} (${cls.rel}) is not recognised; it may guard the view` };
+    }
     if (isDrf) {
       if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings' };
       const verdict = settlePartial(judgePermissions(permissionDefault.names, `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`), methods);
@@ -779,13 +902,32 @@ export function scanDjango(files, ctx = {}) {
     };
     if (verdict.auth === 'protected' || !methods.length) return verdict;
     const guarded = new Set();
-    for (const handler of ['get', 'post', 'put', 'patch', 'delete', 'head', 'options']) {
-      if (classMethodDecorators(cls, handler)
-          .some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line))) {
+    const unknownGuarded = new Set();
+    const info = infoOf(cls.rel);
+    for (const handler of ['dispatch', 'get', 'post', 'put', 'patch', 'delete', 'head', 'options']) {
+      const lines = classMethodDecorators(cls, handler);
+      if (lines.some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line))) {
+        if (handler === 'dispatch') return { ...verdict, auth: 'protected', perMethod: undefined, evidence: `auth decorator on ${cls.name}.dispatch (${cls.rel})` };
         guarded.add(handler.toUpperCase());
+        continue;
+      }
+      const decs = lines.map(line => {
+        const m = line.match(/^@([\w.]+)\s*(\()?/);
+        return m ? { name: m[1], argsSkel: m[2] ? line.slice(line.indexOf('(') + 1, line.lastIndexOf(')')) : '', argsCode: '' } : null;
+      }).filter(Boolean);
+      if (unknownDecorator(decs, info)) {
+        if (handler === 'dispatch') {
+          if (verdict.auth === 'unprotected' && !verdict.permissionVerdict) {
+            return { ...verdict, auth: 'unknown', evidence: `unrecognised decorator on ${cls.name}.dispatch (${cls.rel}) may guard the view` };
+          }
+        } else unknownGuarded.add(handler.toUpperCase());
       }
     }
-    if (!guarded.size) return verdict;
+    if (!guarded.size && !unknownGuarded.size) return verdict;
+    if (!guarded.size && verdict.auth === 'unprotected' && !verdict.permissionVerdict &&
+        methods.every(m => unknownGuarded.has(m))) {
+      return { ...verdict, auth: 'unknown', evidence: `unrecognised decorator on ${cls.name} handler methods (${cls.rel}) may guard the view` };
+    }
     if (methods.every(m => guarded.has(m))) {
       return { ...verdict, auth: 'protected', perMethod: undefined, evidence: `auth decorator on ${cls.name} handler methods (${cls.rel})` };
     }
@@ -793,7 +935,9 @@ export function scanDjango(files, ctx = {}) {
     for (const m of methods) {
       perMethod[m] = guarded.has(m)
         ? { auth: 'protected', evidence: `auth decorator on ${cls.name}.${m.toLowerCase()} (${cls.rel})` }
-        : (verdict.perMethod?.[m] || verdict);
+        : unknownGuarded.has(m) && verdict.auth === 'unprotected' && !verdict.permissionVerdict
+          ? { auth: 'unknown', evidence: `unrecognised decorator on ${cls.name}.${m.toLowerCase()} (${cls.rel}) may guard the view` }
+          : (verdict.perMethod?.[m] || verdict);
     }
     return { ...verdict, perMethod };
   };
@@ -826,19 +970,34 @@ export function scanDjango(files, ctx = {}) {
       const innerCode = code.slice(open + 1, close);
       const rest = skel.slice(close + 1).trim();
       const last = effectiveLast(wrapper[1].split('.'), info);
+      const wrapperResolved = resolveChain(wrapper[1].split('.'), info);
+      const isLocalShadow = wrapperResolved.kind === 'function' || wrapperResolved.kind === 'class';
       if (rest.startsWith('(')) {
         // factory()(view): permission_required('app.codename')(view)
         const [o2, c2] = balancedRange(skel, skel.indexOf('(', close), skel.length);
         const viewSkel = skel.slice(o2 + 1, c2);
         const viewCode = code.slice(o2 + 1, c2);
-        if (GUARD_DECORATORS.has(last) || last === 'user_passes_test') {
+        if (last === 'user_passes_test' && !isLocalShadow) {
+          const inner = judgeView(viewCode, viewSkel, info);
+          if (/^\s*lambda\s+\w+\s*:\s*True\s*$/.test(innerSkel)) return inner; // lets everyone in
+          if (/is_authenticated|is_staff|is_superuser|has_perm/.test(innerSkel)) {
+            return { ...inner, auth: 'protected', perMethod: undefined, evidence: 'user_passes_test(...) wrapper in URL conf' };
+          }
+          return inner.auth === 'protected' ? inner
+            : { ...inner, auth: 'unknown', perMethod: undefined, evidence: 'user_passes_test test in URL conf could not be read' };
+        }
+        if (GUARD_DECORATORS.has(last) && !isLocalShadow) {
           const inner = judgeView(viewCode, viewSkel, info);
           return { ...inner, auth: 'protected', perMethod: undefined, evidence: `${last}(...) wrapper in URL conf` };
         }
-        return judgeView(viewCode, viewSkel, info);
+        const inner = judgeView(viewCode, viewSkel, info);
+        if (HARMLESS_DECORATORS.has(last) && !isLocalShadow) return inner;
+        return inner.auth === 'unprotected' && !inner.permissionVerdict
+          ? { ...inner, auth: 'unknown', perMethod: undefined, evidence: `${wrapper[1]}(...) wrapper in URL conf is not recognised; it may guard the view` }
+          : inner;
       }
       if (!rest) {
-        if (GUARD_DECORATORS.has(last)) {
+        if (GUARD_DECORATORS.has(last) && !isLocalShadow) {
           const inner = judgeView(innerCode, innerSkel, info);
           return { ...inner, auth: 'protected', perMethod: undefined, evidence: `${last}(...) wrapper in URL conf` };
         }
@@ -850,12 +1009,20 @@ export function scanDjango(files, ctx = {}) {
           // require_http_methods(['POST'], view) is not a real form; the decorator form is handled on the def.
           return { ...inner, methods: inner.methods.length ? inner.methods : methods };
         }
-        if (['csrf_exempt', 'csrf_protect', 'cache_page', 'never_cache', 'gzip_page', 'vary_on_cookie'].includes(last)) {
+        if (HARMLESS_DECORATORS.has(last) && !isLocalShadow) {
           return judgeView(innerCode, innerSkel, info);
         }
-        if (last === 'login_not_required') {
+        if (last === 'login_not_required' && !isLocalShadow) {
           const inner = judgeView(innerCode, innerSkel, info);
           return { ...inner, loginNotRequired: true };
+        }
+        // An unrecognised wrapper (including the project's own function that
+        // merely shares a guard's name) may guard the view it wraps.
+        if (/^[\w.]+$/.test(innerSkel.trim()) || /\.as_view\s*\(/.test(innerSkel)) {
+          const inner = judgeView(innerCode, innerSkel, info);
+          return inner.auth === 'unprotected' && !inner.permissionVerdict
+            ? { ...inner, auth: 'unknown', perMethod: undefined, evidence: `${wrapper[1]}(...) wrapper in URL conf is not recognised; it may guard the view` }
+            : inner;
         }
       }
     }
@@ -865,6 +1032,17 @@ export function scanDjango(files, ctx = {}) {
     if (asView) {
       const [open, close] = balancedRange(skel, asView[0].length - 1, skel.length);
       const dictKeys = stringLiterals(code.slice(open + 1, close)).map(s => s.toUpperCase()).filter(m => HTTP_METHODS.includes(m));
+      // as_view(permission_classes=[AllowAny]) overrides the class attribute
+      // at runtime; which permissions apply cannot be shown from the class.
+      if (/\bpermission_classes\s*=/.test(skel.slice(open + 1, close))) {
+        const resolvedKw = resolveChain(asView[1].split('.'), info);
+        const handlerMethods = resolvedKw.kind === 'class' ? classHandlerMethods(resolvedKw.def) : [];
+        return {
+          auth: 'unknown', evidence: `permission_classes passed to ${asView[1]}.as_view() in URL conf`,
+          methods: dictKeys.length ? dictKeys : handlerMethods, viewName: asView[1].split('.').pop(),
+          middlewareExempt: true
+        };
+      }
       const resolved = resolveChain(asView[1].split('.'), info);
       if (resolved.kind === 'class') {
         const handlerMethods = classHandlerMethods(resolved.def);

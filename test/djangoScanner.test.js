@@ -765,3 +765,237 @@ test('Django: only a pure top-level rejecting request.user check protects', asyn
   assert.equal(route(r, '/staff-only/')?.auth, 'protected');
   assert.equal(route(r, '/perm-only/')?.auth, 'protected');
 });
+
+test('Django: an unrecognised decorator or mixin is unknown, not unprotected', async () => {
+  const r = await scan({
+    'app/decorators.py': L(
+      'from functools import wraps',
+      'from django.http import JsonResponse',
+      '',
+      'def authorize(view):',
+      '    @wraps(view)',
+      '    def wrapper(request, *args, **kwargs):',
+      "        if not request.headers.get('X-API-Key'):",
+      "            return JsonResponse({'detail': 'unauthorized'}, status=401)",
+      '        return view(request, *args, **kwargs)',
+      '    return wrapper'
+    ),
+    'app/mixins.py': L(
+      'from django.http import HttpResponseForbidden',
+      '',
+      'class PermissionCheckMixin:',
+      '    def dispatch(self, request, *args, **kwargs):',
+      '        if not self.has_object_permission(request):',
+      '            return HttpResponseForbidden()',
+      '        return super().dispatch(request, *args, **kwargs)',
+      '',
+      'class ObjectPermissionRequiredMixin(PermissionCheckMixin):',
+      '    def has_object_permission(self, request):',
+      '        return request.user.is_authenticated'
+    ),
+    'app/views.py': L(
+      'from django.views.decorators.cache import never_cache',
+      'from django.views.decorators.csrf import csrf_exempt',
+      'from django.views.decorators.http import require_POST',
+      'from django.views.generic import TemplateView, View',
+      'from rest_framework.permissions import AllowAny',
+      'from rest_framework.views import APIView',
+      'from .decorators import authorize',
+      'from .mixins import ObjectPermissionRequiredMixin',
+      '',
+      '@authorize',
+      'def api_keys(request):',
+      '    pass',
+      '',
+      '@csrf_exempt',
+      '@never_cache',
+      '@require_POST',
+      'def webhook(request):',
+      '    pass',
+      '',
+      'class ThingView(ObjectPermissionRequiredMixin, View):',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class PlainView(TemplateView):',
+      '    pass',
+      '',
+      'class ChildPlainView(PlainView):',
+      '    pass',
+      '',
+      '@authorize',
+      'class OpenApiView(APIView):',
+      '    permission_classes = [AllowAny]',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class HandlerView(View):',
+      '    @authorize',
+      '    def post(self, request):',
+      '        pass'
+    ),
+    'app/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      "    path('api-keys/', views.api_keys),",
+      "    path('webhook/', views.webhook),",
+      "    path('things/', views.ThingView.as_view()),",
+      "    path('plain/', views.PlainView.as_view()),",
+      "    path('child-plain/', views.ChildPlainView.as_view()),",
+      "    path('open-api/', views.OpenApiView.as_view()),",
+      "    path('handler/', views.HandlerView.as_view()),",
+      ']'
+    )
+  });
+  // A guard the scanner does not recognise may well guard: unknown, and no
+  // HIGH finding for the POST route behind the project mixin.
+  assert.equal(route(r, '/api-keys/')?.auth, 'unknown');
+  assert.equal(route(r, '/things/', 'POST')?.auth, 'unknown');
+  assert.equal(route(r, '/handler/', 'POST')?.auth, 'unknown');
+  // Known-harmless decorators and a plain generic view stay unprotected.
+  assert.equal(route(r, '/webhook/', 'POST')?.auth, 'unprotected');
+  assert.equal(route(r, '/plain/')?.auth, 'unprotected');
+  assert.equal(route(r, '/child-plain/')?.auth, 'unprotected');
+  // An explicit AllowAny is a settled verdict even behind an unknown decorator.
+  assert.equal(route(r, '/open-api/', 'POST')?.auth, 'unprotected');
+});
+
+test('Django: a body check whose branch only sometimes rejects, or writes first, does not protect', async () => {
+  const r = await scan({
+    'app/views.py': L(
+      'from django.conf import settings',
+      'from django.http import JsonResponse',
+      'from django.shortcuts import redirect',
+      '',
+      'def sometimes(request):',
+      '    if not request.user.is_authenticated:',
+      '        if settings.STRICT:',
+      "            return redirect('login')",
+      '    Post.objects.create(title=request.POST)',
+      '    return JsonResponse({})',
+      '',
+      'def branch_writes(request):',
+      '    if not request.user.is_authenticated:',
+      '        Post.objects.create(title=request.POST)',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def early_return(request):',
+      "    if request.GET.get('p'): return JsonResponse(secret())",
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def clean_check(request):',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    Post.objects.create(title=request.POST)',
+      '    return JsonResponse({})'
+    ),
+    'app/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      "    path('sometimes/', views.sometimes),",
+      "    path('branch-writes/', views.branch_writes),",
+      "    path('early-return/', views.early_return),",
+      "    path('clean/', views.clean_check),",
+      ']'
+    )
+  });
+  assert.equal(route(r, '/sometimes/')?.auth, 'unprotected');
+  assert.equal(route(r, '/branch-writes/')?.auth, 'unprotected');
+  assert.equal(route(r, '/early-return/')?.auth, 'unprotected');
+  assert.equal(route(r, '/clean/')?.auth, 'protected');
+});
+
+test('Django: URL conf wrappers read the user_passes_test lambda and local shadows', async () => {
+  const r = await scan({
+    'app/views.py': L(
+      'def plain(request):',
+      '    pass',
+      '',
+      'def login_required(view):',
+      '    return view'
+    ),
+    'app/urls.py': L(
+      'from django.contrib.auth.decorators import login_required, user_passes_test',
+      'from django.urls import path',
+      'from . import views',
+      'from .views import login_required as local_login_required',
+      '',
+      'urlpatterns = [',
+      "    path('always/', user_passes_test(lambda u: True)(views.plain)),",
+      "    path('staff/', user_passes_test(lambda u: u.is_staff)(views.plain)),",
+      "    path('local/', local_login_required(views.plain)),",
+      "    path('real/', login_required(views.plain)),",
+      ']'
+    )
+  });
+  assert.equal(route(r, '/always/')?.auth, 'unprotected');
+  assert.equal(route(r, '/staff/')?.auth, 'protected');
+  // The project's own login_required is not Django's guard.
+  assert.notEqual(route(r, '/local/')?.auth, 'protected');
+  assert.equal(route(r, '/real/')?.auth, 'protected');
+});
+
+test('DRF: last permission_classes wins, project permission classes and overrides are unknown', async () => {
+  const r = await scan({
+    'api/permissions.py': L(
+      'class IsAuthenticated:',
+      '    def has_permission(self, request, view):',
+      '        return True'
+    ),
+    'api/views.py': L(
+      'from rest_framework.permissions import AllowAny, IsAuthenticated',
+      'from rest_framework.views import APIView',
+      'from .permissions import IsAuthenticated as ProjectIsAuthenticated',
+      '',
+      'class TwiceView(APIView):',
+      '    permission_classes = [IsAuthenticated]',
+      '    permission_classes = [AllowAny]',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class TwiceSafeView(APIView):',
+      '    permission_classes = [AllowAny]',
+      '    permission_classes = [IsAuthenticated]',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class ProjectPermView(APIView):',
+      '    permission_classes = [ProjectIsAuthenticated]',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class CheckOverrideView(APIView):',
+      '    permission_classes = [IsAuthenticated]',
+      '    def check_permissions(self, request):',
+      '        return None',
+      '    def post(self, request):',
+      '        pass',
+      '',
+      'class KwargsView(APIView):',
+      '    permission_classes = [IsAuthenticated]',
+      '    def post(self, request):',
+      '        pass'
+    ),
+    'api/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      "    path('twice/', views.TwiceView.as_view()),",
+      "    path('twice-safe/', views.TwiceSafeView.as_view()),",
+      "    path('project-perm/', views.ProjectPermView.as_view()),",
+      "    path('check-override/', views.CheckOverrideView.as_view()),",
+      "    path('kwargs/', views.KwargsView.as_view(permission_classes=[AllowAny])),",
+      ']'
+    )
+  });
+  assert.equal(route(r, '/twice/', 'POST')?.auth, 'unprotected');
+  assert.equal(route(r, '/twice-safe/', 'POST')?.auth, 'protected');
+  assert.equal(route(r, '/project-perm/', 'POST')?.auth, 'unknown');
+  assert.equal(route(r, '/check-override/', 'POST')?.auth, 'unknown');
+  assert.equal(route(r, '/kwargs/', 'POST')?.auth, 'unknown');
+});
