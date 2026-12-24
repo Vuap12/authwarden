@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.18.1
+
+### Fixed
+- A missed finding: a check that runs only sometimes was labelled `protected`. `if (process.env.VERCEL === '1') await verifySignature(req)` or `if (settings.private) await requireUser()`, followed by the work, is now `unknown` with LOW confidence. Conditions about the caller, the HTTP method or `NODE_ENV` are not affected, nor is a branch that makes the check and the only write itself.
+- A missed finding: ``header !== `Bearer ${process.env.CRON_SECRET}` `` without a test that the secret is set was labelled `protected`. While the variable is missing, the expected value is the text `Bearer undefined`, which anyone can send. The route is now `unknown`, also when a helper makes the comparison. `if (!secret || header !== ...)` still protects, and so does a validated `env` object instead of `process.env`.
+
+## 1.18.0
+
+### Changed
+- The terminal report shows more than three `AUTH-003` findings with LOW confidence as one line with their number, so they no longer bury the other findings. `--show-all` lists them. Nothing else changes: they count in the summary and for `--fail-on`, and JSON, SARIF, Markdown and HTML reports contain every finding.
+
+### Fixed
+- A missed finding: a second condition next to an auth call in the same `if` was labelled `protected`. `if (!(await auth()) && settings.private) return 401` lets anonymous callers through when the setting is off; the route is now `unknown`, as 1.17.7 already does for `!session && settings.private`.
+
+## 1.17.7
+
+### Added
+- Auth helpers imported through the `imports` field of `package.json` are followed: `import { whoami } from '#lib/user'` with `"imports": { "#lib/*": "./lib/*.ts" }`. As in Node.js, the nearest `package.json` decides, an exact key wins, then the most specific pattern. Entries with conditions, fallback lists or a target outside `./` are not followed, because which file runs depends on the environment. (Contributed by bgongre in #35, closes #34.)
+- Auth helpers called through a namespace import are followed: `import * as user from '../lib/user'`, then `await user.whoami()`. (Contributed by Shahbaz Ahmed in #36, closes #31.)
+- A function that a handler is passed to is judged by its body, whatever its name: `export const POST = withTeam(async (req) => { ... })`, `memberAction(async (member, formData) => { ... })`, `withApi({ handler: async () => { ... } })`. When it turns away a caller without a session before it runs the handler, the route is `protected` and the evidence names it: `auth check in withTeam() (lib/wrap.ts)`. When it checks the caller but some requests may reach the handler unchecked, the route is `unknown` and its finding has LOW confidence: a public path before the check, a check behind an option, or `{ auth: 'none' }` on the route. A wrapper that never rejects changes nothing. This covers Next.js Route Handlers, Pages Router default exports and Server Actions. Wrappers written with another wrapper are followed too: `withAdmin = (handler) => withUser(async (req) => handler(req))`. Wrappers from a package are not followed. (Closes #33.)
+- Pages Router: a wrapped or local handler that the default export hands the request to is followed, per method: `if (req.method === 'GET') return getHandler(req, res)` with `const getHandler = withTeam(...)`.
+- `next-safe-action` clients are followed to their `.use()` middleware, including the client they extend: `memberClient.schema(...).action(...)`.
+- A value of the request compared with a secret of the environment is an auth check: `if (!token || token !== process.env.INTERNAL_API_KEY) return res.status(401)...`, also as `Bearer ${secret}` and in a helper: `if (!hasCronSecret(req)) return ...`. A comparison that is skipped while the secret is not set does not count, and `token !== process.env.KEY` alone makes the route `unknown`: with no header and no secret configured, both sides are `undefined` and the request gets through.
+- Helpers that return the refusal are followed to the caller's `if (result.error) return ...`, `if ('error' in result) return ...` or `if (isAuthError(result)) return ...`, and helpers that look up a session from a cookie count as reading the caller. A helper that refuses only some requests, such as `parseRequest(req, schema)` with a `skipAuth` option, makes the route `unknown`.
+
+### Fixed
+- A missed finding, present since 1.17.4: an auth helper called only inside an inner function that may never run no longer protects the route. `const f = async () => { await requireUser(); }` without a call to `f`, or `items.forEach(async () => { await requireUser(); })`, was labelled `protected`. The same goes for `map()` and other list callbacks, `.catch()`, timers and `after()`. A callback that a wrapper runs still counts: `db.$transaction(async (tx) => { await requireUser(); ... })`. So does a list callback that makes the check and the write itself: `ids.map(async (id) => { await requireUser(); await db.post.delete(...); })`.
+- A local value with the same name as an imported helper is no longer taken for that helper: `const { requireUser } = tools`, or a local `user` object next to `import * as user`. A function parameter with that name is not told apart yet.
+- A missed finding: a rate limit for anonymous callers no longer counts as an auth check. `if (!session) { const { success } = await limit(ip); if (!success) throw ...; }` lets every caller below the limit through, but was labelled `protected`. A nested check of another credential (`if (!apiKey) return 401`) still counts.
+- Missed findings: checks written in the handler that some anonymous callers get past were labelled `protected`. With a second condition, `if (!session && settings.private) return 401`, or a database write in a `catch` or `finally` block that runs when the check fails, the route is now `unknown` and its finding has LOW confidence. Without `await`, `requireUser();` on an async helper no longer counts. `if (!session && !apiKey)` still protects.
+- Starting a sign-in, `oauthController.authorize(params)`, is no longer taken for an auth check.
+- A record looked up from the request body, `getUser(await req.json())`, is no longer taken for the caller.
+
 ## 1.17.6
 
 ### Fixed

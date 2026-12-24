@@ -196,7 +196,7 @@ Use `--format json` to feed the inventory into a review checklist. Each route ha
 
 - `protected`: an auth identifier was found in the route's middleware, handler, or an upstream guard.
 - `unprotected`: no auth was detected. Intentionally public endpoints (login, health checks) appear here too.
-- `unknown`: middleware is present but not recognised as auth, for example a project-specific `security.appendUserId()`. List such names under `authIdentifiers` in `.authwardenrc.json` and they count as auth.
+- `unknown`: middleware is present but not recognised as auth, for example a project-specific `security.appendUserId()`, or a wrapper, a helper or the handler checks the caller but not provably on every path (`if (!session && settings.private)`). List such names under `authIdentifiers` in `.authwardenrc.json` and they count as auth.
 
 A Next.js route whose only check is in `proxy.ts` / `middleware.ts` is `protected` with `"proxyOnly": true`, and the terminal shows it as `PROXY ONLY`. Next.js does not treat Proxy as an authorization boundary, so a request that gets past it reaches the handler unchecked: verify the session in the handler too. The summary counts these routes under `proxyOnly`.
 
@@ -320,6 +320,7 @@ Fine-tune your build pipeline failure thresholds:
 - `--baseline <file>`: Suppress historical known vulnerabilities so CI only blocks newly added issues. A finding matches a baseline entry by rule, file and code snippet (not line number, so moving code does not break the match). Each entry absorbs one finding, so a new copy of a baselined line is still reported.
 - `--save-baseline <file>`: Create a baseline snapshot file from the current scan findings.
 - `--watch`: Real-time developer watch mode that re-scans files instantaneously upon save.
+- `--show-all`: List every finding in the terminal, also when there are many `AUTH-003` with `LOW` confidence.
 - `--untrusted`: Treat the scanned repository as input only (see [Scanning Code You Do Not Trust](#-scanning-code-you-do-not-trust)).
 - `--staged`: Scan a snapshot of the git index, that is, the content that would be committed, restricted to staged files.
 - `--online`: Query OSV.dev for every pinned dependency version (sends package names and versions only).
@@ -349,6 +350,8 @@ You can create an optional `.authwardenrc.json` in your repository root to confi
 
 Every finding carries a `confidence` (`HIGH`, `MEDIUM`, `LOW`) and a CWE id, shown in the terminal, JSON and SARIF (`precision`) output. `HIGH` means an exact pattern or configuration value; `LOW` means a naming or proximity heuristic that needs review. Run `authwarden rules` to see the level for each rule.
 
+`AUTH-003` (BOLA / IDOR) with `LOW` confidence is a list to review, and most entries turn out fine: the owner check is often somewhere a static scan cannot see. When there are more than three, the terminal shows one line with their number instead of each finding. `--show-all` lists them. They still count in the summary and for `--fail-on`, and JSON, SARIF, Markdown and HTML reports always contain every finding.
+
 ---
 
 ## 🧪 How Accurate Is It?
@@ -371,7 +374,8 @@ The current result is 47 of 47 vulnerable cases detected and 1 false positive in
 - Findings: in our own triage of these projects, roughly half of the non-dependency findings needed no action. Typical noise is server actions that are public by design (a shopping cart) and object lookups on public data.
 - Flask: `@app.route` / `@bp.route` with `methods=[...]`, `@app.get`-style decorators, blueprints declared in another module, `url_prefix` on the `Blueprint(...)` and a rejecting `before_request` hook are understood. A prefix given only at `register_blueprint(..., url_prefix=...)` is not applied. Checked against miguelgrinberg/microblog: all 35 routes and their labels match the source.
 - Next.js Pages Router (`pages/api/**`): the default-exported handler, auth wrappers such as `withApiAuthRequired`, `req.method` branches, and branches that hand off to a function imported from another file are understood. `next-connect` method chains are reported as a single `ANY` route. A login handler that calls `authenticate(...)` is labelled `protected`.
-- Auth helpers: a check made in a function the handler calls (`await currentUserId()`) counts when that function throws or redirects without a session, or when the handler rejects its empty result. The helper may be in the same file or reached through relative ES imports, `@/` or `~/` aliases, `#` aliases from `imports` in the nearest `package.json` (plain `./` targets, not conditional ones), barrel files and `cache()`, up to three calls away. Helpers from `require()` or from a package are not followed: list them in `authIdentifiers`.
+- Auth helpers: a check made in a function the handler calls (`await currentUserId()`) counts when that function throws or redirects without a session, or when the handler rejects its empty result. The helper may be in the same file or reached through relative ES imports (named, default or `import * as user`), `@/` or `~/` aliases, `#` aliases from `imports` in the nearest `package.json` (plain `./` targets, not conditional ones), barrel files and `cache()`, up to three calls away. Helpers from `require()` or from a package are not followed: list them in `authIdentifiers`.
+- Handler wrappers: for `export const POST = withTeam(async (req) => { ... })` and `client.action(async () => { ... })`, the body of `withTeam` or the client's `.use()` middleware is read, in Next.js Route Handlers, Pages Router default exports and Server Actions. A wrapper that rejects before it runs the handler makes the route `protected`; one that may let some requests through unchecked makes it `unknown`. In the Pages Router, handlers that the default export dispatches to per method (`if (req.method === 'GET') return getHandler(req, res)`) are followed as well.
 - Django: `urlpatterns` with `path()` / `re_path()` and `include()` prefixes, `@login_required` / `@permission_required` function views, `LoginRequiredMixin` / `PermissionRequiredMixin` class-based views (in an order where their dispatch runs), DRF `permission_classes` including `DEFAULT_PERMISSION_CLASSES` in settings, and `LoginRequiredMiddleware` are understood. DRF router routes (`include(router.urls)`) and anything that cannot be resolved are reported as `unknown`, never `protected`.
 - Not covered at all: Go, Ruby and PHP routing. Those projects get secret, dependency, IaC and line-pattern checks only.
 
