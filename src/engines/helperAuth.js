@@ -118,6 +118,52 @@ function withoutInnerFunctions(skel) {
   return out;
 }
 
+// Callbacks that may never run, or run after the caller has moved on: an empty list has no items, .catch() needs an error
+const DEFERRING = /(?:\.\s*(?:forEach|map|flatMap|filter|some|every|find|findIndex|reduce|catch|on|once|addEventListener)|(?<![\w$.])(?:setTimeout|setInterval|setImmediate|queueMicrotask|after|waitUntil)|\bprocess\s*\.\s*nextTick)\s*(?:<[^()]*>)?\(\s*$/;
+
+/** True when the callback in [from, to) does what the body is for: no write outside it, and its own write or no later await. */
+function holdsTheWork(skel, from, to) {
+  let own = false;
+  for (const m of skel.matchAll(DB_WRITE)) {
+    if (m[1] && BOOKKEEPING.test(m[1])) continue;
+    if (m.index < from || m.index >= to) return false;
+    own = true;
+  }
+  return own || !/\bawait\b/.test(skel.slice(to));
+}
+
+/**
+ * Blanks the inner functions that are not known to run: a named one the body never calls or passes on
+ * (outside a branch), and callbacks such as list.forEach(...). Other callbacks stay, since a wrapper
+ * runs them: db.$transaction(async (tx) => { await requireUser(); ... }).
+ * With `work`, a list callback also stays when the work it guards is done in it, not after it:
+ * ids.map(async (id) => { await requireUser(); await db.post.delete(...); }).
+ */
+function withoutDeferred(skel, { work = false } = {}) {
+  if (!/=>|\bfunction\b/.test(skel)) return skel;
+  let out = skel;
+  let straight = null;
+  for (const m of skel.matchAll(/(?:\basync\s*)?(?:\([^()]*(?:\([^()]*\)[^()]*)*\)\s*(?::[^=;{}]*)?|(?<![\w$.])[A-Za-z_$][\w$]*\s*)=>\s*|(?:\basync\s+)?\bfunction\b\s*([\w$]*)[^({]*\(/g)) {
+    let from = m.index + m[0].length;
+    const before = skel.slice(Math.max(0, m.index - 300), m.index);
+    let name = m[1];
+    if (m[0].endsWith('(')) {
+      from = bodyBraceAfter(skel, balancedRange(skel, from - 1)[1]);
+      if (from === -1) continue;
+    }
+    name = name || (before.match(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)+)?=\s*$/) || [])[1];
+    const to = skel[from] === '{' ? balancedRange(skel, from)[1] + 1 : expressionEnd(skel, from);
+    let runs = !DEFERRING.test(before) || (work && !name && holdsTheWork(skel, from, to));
+    if (runs && name) {
+      straight = straight || unconditional(skel);
+      const uses = new RegExp(`(?<![\\w$.])${esc(name)}(?![\\w$])`, 'g');
+      runs = [...straight.matchAll(uses)].some(u => u.index >= to || u.index < m.index && !/\b(?:const|let|var)\s+$/.test(skel.slice(0, u.index)));
+    }
+    if (!runs) out = out.slice(0, from) + blank(out.slice(from, to)) + out.slice(to);
+  }
+  return out;
+}
+
 /**
  * { start, end } of the first database write that every request reaches, or null. Writes inside a
  * branch or an inner function are left out: whether they run before a later check is not known.
@@ -294,7 +340,7 @@ function createResolver(project, extraAuth) {
     known.set(key, null); // recursion
     const fn = locate(file, name);
     if (!fn) return null;
-    let skel = unconditional(getSkeleton(fn.file).slice(fn.from, fn.to + 1));
+    let skel = unconditional(withoutDeferred(getSkeleton(fn.file).slice(fn.from, fn.to + 1)));
     // try { ... throw ... } catch { return null }: the error never reaches the caller
     const swallowed = swallowingTries(skel, THROWS);
     for (const [o, c] of swallowed) skel = skel.slice(0, o) + skel.slice(o, c).replace(new RegExp(THROWS.source, 'g'), blank) + skel.slice(c);
@@ -324,11 +370,17 @@ function createResolver(project, extraAuth) {
   const calls = (file, skel, hops, self = null, stops = undefined, swallowed = null) => {
     const out = [];
     let tries = swallowed;
+    let locals = null;
     for (const m of skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)?)\s*\(/g)) {
       const name = m[1].replace(/\s+/g, '');
       if (name === self || NOT_A_CALLEE.test(name)) continue;
       const v = judge(file, name, hops);
       if (!v) continue;
+      // const { whoami } = tools; whoami(): a local value, not the helper that is imported under this name
+      if (importsOf(file).has(name.split('.')[0])) {
+        locals = locals || localBindings(skel);
+        if (locals.has(name.split('.')[0])) continue;
+      }
       let kind = v.kind;
       if (kind === 'throws') {
         const close = balancedRange(skel, m.index + m[0].length - 1)[1];
@@ -349,6 +401,15 @@ function createResolver(project, extraAuth) {
     return out;
   };
 
+  /** Names a body declares itself. */
+  const localBindings = (skel) => {
+    const out = new Set();
+    for (const m of skel.matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\}|\[[^=;]*\]|[A-Za-z_$][\w$]*)/g)) {
+      for (const name of patternBindings(m[1])) out.add(name);
+    }
+    return out;
+  };
+
   /** Variables a body fills from those helpers: const user = await me(); const { user } = await me(). */
   const boundIdentities = (skel, found) => {
     const names = new Set(found.map(c => c.name));
@@ -365,7 +426,8 @@ function createResolver(project, extraAuth) {
    * The helper whose check protects a body: "currentUserId()" or "currentUserId() (lib/user.ts)".
    * null when the body calls none, or calls one and ignores its answer.
    */
-  const check = (file, skel, code, options = {}) => {
+  const check = (file, body, code, options = {}) => {
+    const skel = withoutDeferred(body, { work: true });
     const found = calls(file, unconditional(skel), MAX_HOPS, null, undefined, options.swallowed);
     if (!found.length) return null;
     const label = (c) => `${c.name}()` + (c.file === file ? '' : ` (${relOf(c.file)})`);
