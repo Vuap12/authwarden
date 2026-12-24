@@ -284,6 +284,9 @@ function meansAnonymous(text, ids) {
   if (both.length > 1) return both.every(part => meansAnonymous(part, ids));
   const caller = (name) => ids.has(name) || (CREDENTIAL_NAME.test(name) && !SETTING_NAME.test(name));
   const names = t.match(/[A-Za-z_$][\w$]*/g) || [];
+  // !(await auth()), (await getServerSession(options)) === null: the caller read in the condition itself
+  const read = t.match(/^(!)?[\s(]*(?:await\s+)?(?:[\w$]+\s*\.\s*)*([A-Za-z_$][\w$]*)\s*\(/);
+  if (read && CREDENTIAL_NAME.test(read[2]) && !SETTING_NAME.test(read[2]) && (read[1] || /===?\s*(?:null|undefined|false)\b/.test(t) || (/!==?/.test(t) && !/!==?\s*(?:null|undefined)\b/.test(t)))) return true;
   const absent = t.match(/^!\s*\(?\s*(?:await\s+)?([A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*)\s*\)?$/);
   if (absent) {
     const path = absent[1].split(/\s*\??\.\s*/);
