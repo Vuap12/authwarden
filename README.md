@@ -85,13 +85,13 @@ General-purpose SAST tools are good at injection bugs: there is a dangerous call
 
 **AuthWarden** focuses on that gap:
 
-1. **Focus on Access Control & Logic:** Understands routing in Next.js (App Router, Pages Router and Server Actions), Express, Fastify, FastAPI, Java Spring Boot, and C# / ASP.NET Core (controllers and Minimal APIs). Flags unauthenticated mutating endpoints and database queries lacking tenant ownership filters (`BOLA / IDOR`).
+1. **Focus on Access Control & Logic:** Understands routing in Next.js (App Router, Pages Router and Server Actions), Express, Fastify, FastAPI, Flask, Django / Django REST Framework, Java Spring Boot, and C# / ASP.NET Core (controllers and Minimal APIs). Flags unauthenticated mutating endpoints and database queries lacking tenant ownership filters (`BOLA / IDOR`).
 2. **Secret Detection with Active Verification:** Provider-specific patterns plus Shannon entropy for generic tokens. Secrets are redacted in every output format (`sk_live_***`), and `--verify` performs read-only live checks against GitHub, Stripe, OpenAI, Anthropic and Slack.
 3. **Import-Aware Dependency Scanner:** Flags known-vulnerable dependencies and tells you whether the package is actually **imported** somewhere in your source (an import-level check, not call-graph analysis). Works offline from a snapshot of OSV.dev advisories for 31 widely used packages; add `--online` to query the full [OSV.dev](https://osv.dev) database.
 4. **AI Agent & Model Context Protocol (MCP) Guard:** Modern AI developer workflows rely on MCP servers (`mcp.json`) and LLM tools. AuthWarden audits tool declarations for unsandboxed shell execution and root filesystem mounts.
 5. **Coverage Transparency (No False Pass):** AuthWarden reports which languages it covers fully and which only partly, so a clean result on a stack it barely understands is not mistaken for a pass.
 6. **Fast & Zero Dependencies:** Pure JavaScript with no `npm` dependencies. Scanning this repository (about 50 files) takes roughly 30 ms on a laptop; expect time to grow linearly with file count.
-7. **Route Inventory with Upstream Auth Awareness:** `authwarden routes` lists every discovered endpoint with its protection status and the evidence for it. Guards declared one level up are understood: Express `router.use(auth)`, Next.js `middleware.ts` matchers, FastAPI router `dependencies`, ASP.NET Core fallback policies and Spring `SecurityFilterChain`.
+7. **Route Inventory with Upstream Auth Awareness:** `authwarden routes` lists every discovered endpoint with its protection status and the evidence for it. Guards declared one level up are understood: Express `router.use(auth)`, Next.js `middleware.ts` matchers, FastAPI router `dependencies`, Django `include()` prefixes and DRF `DEFAULT_PERMISSION_CLASSES`, ASP.NET Core fallback policies and Spring `SecurityFilterChain`.
 
 ---
 
@@ -183,7 +183,7 @@ Audits Claude Desktop, Cursor, and custom AI agent tool manifests (`mcp.json`) f
 Audits `Dockerfile`, `docker-compose.yml`, `*.tf`, and Kubernetes manifests for root execution, sensitive port exposure (`3306`, `5432`, `6379`), and `/var/run/docker.sock` escapes. This is a small set of high-signal checks, not a replacement for a dedicated IaC scanner such as Trivy or Checkov.
 
 ### 9. 🗺️ Route Inventory
-`authwarden routes .` prints every endpoint AuthWarden discovered (Next.js, Express, Fastify, FastAPI, ASP.NET Core, Spring), whether auth was detected, and why:
+`authwarden routes .` prints every endpoint AuthWarden discovered (Next.js, Express, Fastify, FastAPI, Flask, Django, ASP.NET Core, Spring), whether auth was detected, and why:
 
 ```text
   UNPROTECTED POST   /billing/export
@@ -360,13 +360,13 @@ AuthWarden matches patterns; it does not parse or type-check your code. Treat it
 
 **On real vulnerable apps.** [docs/case-studies.md](https://github.com/manhnv-vnext/authwarden/blob/main/docs/case-studies.md) runs AuthWarden on OWASP Juice Shop, OWASP crAPI and VAmPI and compares the results with each project's documented vulnerabilities: what it catches (SQL injection in login and search, basket and mechanic-report BOLA, SSRF, a hard-coded JWT key), what it misses (Python/Java taint, spec-first Connexion routing) and where it is noisy.
 
-**Regression corpus.** The repository ships a labelled corpus (`test/benchmark/corpus.mjs`): 89 small cases, each marked vulnerable or safe for one rule.
+**Regression corpus.** The repository ships a labelled corpus (`test/benchmark/corpus.mjs`): 93 small cases, each marked vulnerable or safe for one rule.
 
 ```bash
 npm run bench
 ```
 
-The current result is 45 of 45 vulnerable cases detected and 1 false positive in 44 safe cases (an object lookup on public data, which cannot be told apart statically). The cases are written by the maintainers and the scanner is tuned against them, so read the numbers as a regression guard, not as real-world precision or recall. `npm test` fails if any case changes outcome.
+The current result is 47 of 47 vulnerable cases detected and 1 false positive in 46 safe cases (an object lookup on public data, which cannot be told apart statically). The cases are written by the maintainers and the scanner is tuned against them, so read the numbers as a regression guard, not as real-world precision or recall. `npm test` fails if any case changes outcome.
 
 **Real projects.** Each release is also run against eight public projects (OWASP NodeGoat and Juice Shop, the FastAPI full-stack template, Spring PetClinic, Express, Vercel Commerce, dotnet/eShop, and the RealWorld Express app). What that shows today:
 
@@ -376,7 +376,8 @@ The current result is 45 of 45 vulnerable cases detected and 1 false positive in
 - Next.js Pages Router (`pages/api/**`): the default-exported handler, auth wrappers such as `withApiAuthRequired`, `req.method` branches, and branches that hand off to a function imported from another file are understood. `next-connect` method chains are reported as a single `ANY` route. A login handler that calls `authenticate(...)` is labelled `protected`.
 - Auth helpers: a check made in a function the handler calls (`await currentUserId()`) counts when that function throws or redirects without a session, or when the handler rejects its empty result. The helper may be in the same file or reached through relative ES imports (named, default or `import * as user`), `@/` or `~/` aliases, `#` aliases from `imports` in the nearest `package.json` (plain `./` targets, not conditional ones), barrel files and `cache()`, up to three calls away. Helpers from `require()` or from a package are not followed: list them in `authIdentifiers`.
 - Handler wrappers: for `export const POST = withTeam(async (req) => { ... })` and `client.action(async () => { ... })`, the body of `withTeam` or the client's `.use()` middleware is read, in Next.js Route Handlers, Pages Router default exports and Server Actions. A wrapper that rejects before it runs the handler makes the route `protected`; one that may let some requests through unchecked makes it `unknown`. In the Pages Router, handlers that the default export dispatches to per method (`if (req.method === 'GET') return getHandler(req, res)`) are followed as well.
-- Not covered at all: Django, Go, Ruby and PHP routing. Those projects get secret, dependency, IaC and line-pattern checks only.
+- Django: `urlpatterns` with `path()` / `re_path()` and `include()` prefixes, `@login_required` / `@permission_required` function views, `LoginRequiredMixin` / `PermissionRequiredMixin` class-based views (in an order where their dispatch runs), DRF `permission_classes` including `DEFAULT_PERMISSION_CLASSES` in settings, and `LoginRequiredMiddleware` are understood. DRF router routes (`include(router.urls)`) and anything that cannot be resolved are reported as `unknown`, never `protected`.
+- Not covered at all: Go, Ruby and PHP routing. Those projects get secret, dependency, IaC and line-pattern checks only.
 
 **How a route is judged.** A route is `protected` only when all of these hold:
 
@@ -400,6 +401,7 @@ The current result is 45 of 45 vulnerable cases detected and 1 false positive in
     - where the file sits.
   - Express and Fastify: the receiver, the `app.use` prefix, and the block the guard is declared in.
   - Spring: each `SecurityFilterChain` in `@Order`, with its `securityMatcher` and its rules in order, per module. Test configuration is ignored.
+  - Django: the `include()` prefix chain that reaches the view, decorator and mixin order (a mixin behind the view class never runs), and for DRF the class `permission_classes` over the settings default; a custom permission class or missing settings make the route `unknown`.
   - ASP.NET: `[AllowAnonymous]` at any level, base classes in the same project, the minimal-API group chain, and extension methods that are guarded at every call site.
 
 When a guard exists but whether it applies cannot be decided, the route is `unknown`, never `protected`. Findings on `unknown` routes carry `confidence: LOW`.
