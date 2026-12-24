@@ -378,17 +378,39 @@ export function scanDjango(files, ctx = {}) {
         new RegExp(`^${user}\\.(?:is_authenticated|is_staff|is_superuser)\\s*(?:==\\s*False|is\\s+False)$`).test(c) ||
         new RegExp(`^not\\s+${user}\\.has_perm\\s*\\([\\s\\S]*\\)$`).test(c);
     };
-    // The first return/raise statement of a branch, with its continuation lines.
-    const firstExit = (branchLines) => {
-      const start = branchLines.findIndex(l => /^\s*(?:return|raise)\b/.test(l));
-      if (start === -1) return null;
-      let text = branchLines[start];
-      let depth = [...text].reduce((d, ch) => d + ('([{'.includes(ch) ? 1 : ')]}'.includes(ch) ? -1 : 0), 0);
-      for (let j = start + 1; j < branchLines.length && depth > 0; j++) {
-        text += '\n' + branchLines[j];
-        depth += [...branchLines[j]].reduce((d, ch) => d + ('([{'.includes(ch) ? 1 : ')]}'.includes(ch) ? -1 : 0), 0);
+    // The statement that starts at lines[start], with its continuation lines.
+    const statementAt = (stmtLines, start) => {
+      let text = '';
+      let depth = 0;
+      let end = start;
+      for (; end < stmtLines.length; end++) {
+        text += (end > start ? '\n' : '') + stmtLines[end];
+        for (const ch of stmtLines[end]) depth += '([{'.includes(ch) ? 1 : ')]}'.includes(ch) ? -1 : 0;
+        if (depth <= 0) break;
       }
-      return text;
+      return { text, next: end + 1 };
+    };
+    // A simple statement that changes nothing on the server: every call in it
+    // is a flash message, a log line or a URL/text helper. Any other call may
+    // do the work of the view, so it does not qualify.
+    const harmless = (text) => !/^\s*(?:if|elif|else|for|while|with|try|except|finally|match|async|def|class)\b/.test(text) &&
+      !/\b(?:return|raise|yield|lambda)\b/.test(text) && !/[)\]]\s*\(/.test(text) &&
+      [...text.matchAll(/([\w.]+)\s*\(/g)].every(m => HARMLESS_CALLS.test(m[1]));
+    // The exit a branch always takes, or null: only harmless statements may
+    // run before it (`messages.error(...)`, then `return redirect(...)`).
+    const branchExit = (branchLines) => {
+      const first = branchLines.findIndex(l => l.trim());
+      if (first === -1) return null;
+      const indent = indentOf(branchLines[first]);
+      for (let j = first; j < branchLines.length;) {
+        if (!branchLines[j].trim()) { j++; continue; }
+        if (indentOf(branchLines[j]) !== indent) return null;
+        const { text, next } = statementAt(branchLines, j);
+        if (/^\s*(?:return|raise)\b/.test(text)) return text;
+        if (!harmless(text)) return null;
+        j = next;
+      }
+      return null;
     };
     const rejects = (exit) => Boolean(exit) && !/\bif\b[\s\S]*\belse\b/.test(exit) && (
       /\braise\s+[\w.]*PermissionDenied\b/.test(exit) ||
@@ -419,17 +441,23 @@ export function scanDjango(files, ctx = {}) {
       for (let j = i + 1; j < lines.length && (!lines[j].trim() || indentOf(lines[j]) > bodyIndent); j++) {
         branchLines.push(lines[j]);
       }
-      // The branch must reject unconditionally: its first statement is the
-      // rejecting exit. A nested `if settings.STRICT: return redirect(...)`
-      // only sometimes rejects, and a write before the redirect has already
-      // happened by the time anonymous callers are turned away.
-      const firstStatement = branchLines.find(l => l.trim());
-      if (firstStatement && /^\s*(?:return|raise)\b/.test(firstStatement) &&
-          rejects(firstExit(branchLines))) return true;
+      // The branch must reject unconditionally. A nested `if settings.STRICT:
+      // return redirect(...)` only sometimes rejects, and a write before the
+      // redirect has already happened when the anonymous caller is turned away.
+      if (rejects(branchExit(branchLines))) return true;
     }
     return false;
   };
 
+  // Calls that may run for an anonymous caller before the branch rejects.
+  const HARMLESS_CALLS = new RegExp('^(?:' + [
+    '(?:\\w+\\.)*messages\\.(?:debug|info|success|warning|error|add_message)',
+    '(?:\\w+\\.)*_?(?:logger|logging|log|LOGGER|LOG)\\.(?:debug|info|warning|warn|error|exception|critical)',
+    'print', 'str', 'len', 'dict', '_', 'gettext', 'gettext_lazy', '\\.format',
+    'reverse', 'reverse_lazy', 'urlencode', 'quote', '(?:urllib\\.)?parse\\.(?:urlencode|quote)',
+    '(?:self\\.)?request\\.(?:get_full_path|build_absolute_uri|get_host)',
+    '(?:self\\.)?request\\.(?:GET|POST|META|COOKIES|headers|session)\\.get'
+  ].join('|') + ')$');
   const GUARD_DECORATORS = new Set(['login_required', 'permission_required', 'staff_member_required']);
   // Decorators known not to guard: Django's CSRF/cache/method/header helpers,
   // DRF's configuration decorators, transactions and schema documentation.

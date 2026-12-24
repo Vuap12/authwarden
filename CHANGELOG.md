@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Django and Django REST Framework routes are read: `urlpatterns` with `path()`, `re_path()` and `include()` prefixes, function and class-based views. Recognised guards are `@login_required`, `@permission_required`, `LoginRequiredMixin`, `PermissionRequiredMixin`, `LoginRequiredMiddleware`, DRF `permission_classes` with `DEFAULT_PERMISSION_CLASSES`, and a check of `request.user` at the start of the view. A decorator, mixin or permission class that AuthWarden does not know makes the route `unknown`, not `unprotected`. DRF routers (`include(router.urls)`) are reported as `unknown`. (Contributed by Shahbaz Ahmed in #38, closes #4.)
+
 ## 1.18.1
 
 ### Fixed
