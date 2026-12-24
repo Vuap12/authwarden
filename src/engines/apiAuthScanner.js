@@ -389,7 +389,7 @@ export function scanApiAuth(file, ctx = {}) {
       viaHelper = null;
       if (weak.kind === 'floating') floating = weak.name;
       else if (weak.kind === 'condition') doubt = `the auth check on line ${lineOf(code, start + weak.at)} applies only under a further condition`;
-      else if (weak.kind === 'unset') doubt = `the comparison on line ${lineOf(code, start + weak.at)} lets a request without a credential through while the secret is not set`;
+      else if (weak.kind === 'unset') doubt = `the comparison on line ${lineOf(code, start + weak.at)} ${weak.text ? 'accepts "Bearer undefined"' : 'lets a request without a credential through'} while the secret is not set`;
       else doubt = `the database write on line ${lineOf(code, start + weak.at)} runs in a catch or finally block, also when the auth check has failed`;
       return false;
     }
