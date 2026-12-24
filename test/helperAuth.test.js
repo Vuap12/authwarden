@@ -255,3 +255,13 @@ test('a local value with the name of the imported helper is not that helper', as
     'lib/user.ts': THROWING
   });
 });
+
+test('a list callback that checks the caller and does the write itself is protected', async () => {
+  const file = (body) => `'use server';\nimport { whoami } from '../lib/user';\nimport { db } from '../lib/db';\nexport async function removePosts(ids: string[]) {\n  ${body}\n}\n`;
+  const both = 'async (id) => { await whoami(); await db.post.delete({ where: { id } }); }';
+  await isProtected({ 'app/actions.ts': file(`await Promise.all(ids.map(${both}));`), 'lib/user.ts': THROWING });
+  await isProtected({ 'app/actions.ts': file(`ids.forEach(${both});`), 'lib/user.ts': THROWING });
+  // a write outside the callback is not covered by the check in it
+  await isReported({ 'app/actions.ts': file(`ids.forEach(${both});\n  await db.post.create({ data: { title: 'x' } });`), 'lib/user.ts': THROWING });
+  await isReported({ 'app/actions.ts': file("ids.forEach(async () => { await whoami(); });\n  ids.forEach(async (id) => { await db.post.delete({ where: { id } }); });"), 'lib/user.ts': THROWING });
+});

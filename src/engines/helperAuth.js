@@ -121,12 +121,25 @@ function withoutInnerFunctions(skel) {
 // Callbacks that may never run, or run after the caller has moved on: an empty list has no items, .catch() needs an error
 const DEFERRING = /(?:\.\s*(?:forEach|map|flatMap|filter|some|every|find|findIndex|reduce|catch|on|once|addEventListener)|(?<![\w$.])(?:setTimeout|setInterval|setImmediate|queueMicrotask|after|waitUntil)|\bprocess\s*\.\s*nextTick)\s*(?:<[^()]*>)?\(\s*$/;
 
+/** True when the callback in [from, to) does what the body is for: no write outside it, and its own write or no later await. */
+function holdsTheWork(skel, from, to) {
+  let own = false;
+  for (const m of skel.matchAll(DB_WRITE)) {
+    if (m[1] && BOOKKEEPING.test(m[1])) continue;
+    if (m.index < from || m.index >= to) return false;
+    own = true;
+  }
+  return own || !/\bawait\b/.test(skel.slice(to));
+}
+
 /**
  * Blanks the inner functions that are not known to run: a named one the body never calls or passes on
  * (outside a branch), and callbacks such as list.forEach(...). Other callbacks stay, since a wrapper
  * runs them: db.$transaction(async (tx) => { await requireUser(); ... }).
+ * With `work`, a list callback also stays when the work it guards is done in it, not after it:
+ * ids.map(async (id) => { await requireUser(); await db.post.delete(...); }).
  */
-function withoutDeferred(skel) {
+function withoutDeferred(skel, { work = false } = {}) {
   if (!/=>|\bfunction\b/.test(skel)) return skel;
   let out = skel;
   let straight = null;
@@ -140,7 +153,7 @@ function withoutDeferred(skel) {
     }
     name = name || (before.match(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)+)?=\s*$/) || [])[1];
     const to = skel[from] === '{' ? balancedRange(skel, from)[1] + 1 : expressionEnd(skel, from);
-    let runs = !DEFERRING.test(before);
+    let runs = !DEFERRING.test(before) || (work && !name && holdsTheWork(skel, from, to));
     if (runs && name) {
       straight = straight || unconditional(skel);
       const uses = new RegExp(`(?<![\\w$.])${esc(name)}(?![\\w$])`, 'g');
@@ -414,7 +427,7 @@ function createResolver(project, extraAuth) {
    * null when the body calls none, or calls one and ignores its answer.
    */
   const check = (file, body, code, options = {}) => {
-    const skel = withoutDeferred(body);
+    const skel = withoutDeferred(body, { work: true });
     const found = calls(file, unconditional(skel), MAX_HOPS, null, undefined, options.swallowed);
     if (!found.length) return null;
     const label = (c) => `${c.name}()` + (c.file === file ? '' : ` (${relOf(c.file)})`);

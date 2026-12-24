@@ -7,7 +7,7 @@
 - Auth helpers called through a namespace import are followed: `import * as user from '../lib/user'`, then `await user.whoami()`. (Contributed by Shahbaz Ahmed in #36, closes #31.)
 
 ### Fixed
-- A missed finding, present since 1.17.4: an auth helper called only inside an inner function that may never run no longer protects the route. `const f = async () => { await requireUser(); }` without a call to `f`, or `items.forEach(async () => { await requireUser(); })`, was labelled `protected`. The same goes for `map()` and other list callbacks, `.catch()`, timers and `after()`. A callback that a wrapper runs still counts: `db.$transaction(async (tx) => { await requireUser(); ... })`.
+- A missed finding, present since 1.17.4: an auth helper called only inside an inner function that may never run no longer protects the route. `const f = async () => { await requireUser(); }` without a call to `f`, or `items.forEach(async () => { await requireUser(); })`, was labelled `protected`. The same goes for `map()` and other list callbacks, `.catch()`, timers and `after()`. A callback that a wrapper runs still counts: `db.$transaction(async (tx) => { await requireUser(); ... })`. So does a list callback that makes the check and the write itself: `ids.map(async (id) => { await requireUser(); await db.post.delete(...); })`.
 - A local value with the same name as an imported helper is no longer taken for that helper: `const { requireUser } = tools`, or a local `user` object next to `import * as user`. A function parameter with that name is not told apart yet.
 
 ## 1.17.6
