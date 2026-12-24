@@ -203,6 +203,8 @@ function hasEnforcingCall(skel, options = {}) {
     for (const m of skel.matchAll(re)) {
       if (swallowed(m.index)) continue;
       if (ignoreAuthenticate && /\bauthenticate\b/i.test(m[0])) continue;
+      // oauthController.authorize(params) starts a sign-in
+      if (/^authorize\b/i.test(m[0]) && /(?:oauth|oidc|saml|sso)\w*\s*\.\s*$/i.test(skel.slice(Math.max(0, m.index - 60), m.index))) continue;
       const args = argsOf(m);
       if (re === ENFORCING_CALL && LOOKUP_ARGS.test(args)) continue;
       if (re === VERIFY_CALL) {
@@ -224,11 +226,15 @@ function hasEnforcingCall(skel, options = {}) {
   return false;
 }
 
-const ENV_SECRET = (() => {
-  const secret = '(?:process\\.)?env\\.\\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)\\w*';
-  const value = '(?!undefined\\b|null\\b|true\\b|false\\b|(?:process\\.)?env\\.)[A-Za-z_$][\\w$.?]*';
-  return new RegExp(`^\\(\\s*(?:${value}\\s*!==?\\s*${secret}|${secret}\\s*!==?\\s*${value})\\s*\\)$`);
-})();
+const SECRET_ENV = '(?:process\\.)?env\\.\\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)\\w*';
+/** Matches a request value that differs from a secret of the environment, or from a variable or `Bearer ${...}` holding one. */
+export function secretMismatch(codeText) {
+  const names = [...codeText.matchAll(new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*${SECRET_ENV}\\s*(?:;|\\n)`, 'g'))].map(m => m[1].replace(/\$/g, '\\$'));
+  const plain = `(?:${[SECRET_ENV, ...names].join('|')})(?![\\w$])`;
+  const secret = `(?:${plain}|\`[^\`$]*\\$\\{\\s*${plain}\\s*\\}\`)`;
+  const value = `(?!undefined\\b|null\\b|true\\b|false\\b|(?:process\\.)?env\\.)[A-Za-z_$](?:[\\w$.?]|\\(\\s*['"][\\w-]+['"]\\s*\\)|\\[\\s*['"][\\w-]+['"]\\s*\\])*`;
+  return new RegExp(`^\\s*(?:${value}\\s*!==?\\s*${secret}|${secret}\\s*!==?\\s*${value})\\s*$`);
+}
 
 // Turning somebody away for who they are, or for a credential they did not show
 const AUTH_REFUSAL = /\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden|not\s+(?:logged|signed)\s+in|\bredirect\w*\s*\(/i;
@@ -284,7 +290,10 @@ export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = 
     `${subject}[\\w$.?\\[\\]'"]*\\s*!==?\\s*(?!null\\b|undefined\\b)\\S`
   ].join('|'));
   // token !== process.env.INTERNAL_API_KEY: a value of the request against a secret of the environment
-  const secretCompared = (condSkel) => ENV_SECRET.test(condSkel);
+  // (alone, or next to other reasons to refuse: !secret || header !== `Bearer ${secret}`)
+  let mismatch = null;
+  const secretCompared = (condCode) => /env\.|!==?/.test(condCode) && !condCode.includes('&&') &&
+    condCode.slice(1, -1).split('||').some(part => (mismatch = mismatch || secretMismatch(codeText)).test(part));
   const credentialCompared = (condCode) => CREDENTIAL_REF.test(condCode) && /!==?|===?/.test(condCode) && !/===?\s*(?:null|undefined)\b/.test(condCode);
 
   const positive = new RegExp(subject);
@@ -298,7 +307,7 @@ export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = 
     const braced = skel[k] === '{';
     const consEnd = braced ? balancedRange(skel, k)[1] + 1 : (() => { const r = skel.slice(k).search(/;|\n/); return r === -1 ? skel.length : k + r + 1; })();
     const consequent = surely(skel.slice(k, consEnd), codeText.slice(k, consEnd));
-    if (secretCompared(condSkel) && !options.stops && TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\bunauthori[sz]ed\b/i.test(codeText.slice(k, consEnd)))) return true;
+    if (secretCompared(condCode) && !options.stops && TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\bunauthori[sz]ed\b/i.test(codeText.slice(k, consEnd)))) return true;
     if (negative.test(condSkel) || credentialCompared(condCode)) {
       // if (!session) return 401 — the branch has to stop the handler, not just set a status
       if (options.stops ? options.stops.test(consequent) : TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\breturn\b/.test(consequent))) return true;

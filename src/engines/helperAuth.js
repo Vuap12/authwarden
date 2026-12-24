@@ -11,6 +11,7 @@ import { bodyEnforces, identityVariables, patternBindings, swallowingTries, sure
  *   'throws'   - it throws or redirects without a session: calling it is enough
  *   'responds' - it returns a 401 / 403 response: the caller has to return that response
  *   'answers'  - it returns the session, or null: the caller has to reject a missing value
+ *   'maybe'    - it refuses some callers without a session, but others may get by
  */
 
 // `return` in a helper only goes back to the caller. NextResponse.redirect() builds a response, it does not throw.
@@ -214,6 +215,7 @@ function boundName(pattern, key) {
 function pathTo(skel, code, at) {
   let out = withoutInnerFunctions(skel, at);
   const around = [];
+  const lost = []; // try blocks whose errors lead here
   const cut = (a, b) => { out = out.slice(0, a) + blank(out.slice(a, b)) + out.slice(b); };
   for (const m of skel.slice(0, at).matchAll(/\b(if|for|while|switch)\s*(?:await\s*)?\(/g)) {
     const cond = rangeOf(skel, m.index + m[0].length - 1);
@@ -244,34 +246,140 @@ function pathTo(skel, code, at) {
     const from = (caught || body)[1] + 1;
     const last = skel.slice(from).match(/^\s*finally\s*\{/);
     const final = last ? rangeOf(skel, from + last[0].length - 1) : null;
-    if ([caught, final].some(b => b && b[0] < at && at < b[1])) cut(body[0] + 1, body[1]);
+    if (final && final[0] < at && at < final[1]) cut(body[0] + 1, body[1]);
+    else if (caught && caught[0] < at && at < caught[1]) {
+      // the way into a catch is an error: a check that answers with a return is never followed by it
+      lost.push(body);
+      for (const t of out.slice(body[0], body[1]).matchAll(new RegExp(THROWS.source, 'g'))) cut(body[0] + t.index, body[0] + t.index + t[0].length);
+    }
   }
-  return { before: unconditional(refusals(out.slice(0, at), code.slice(0, at))), around };
+  return { lost, before: unconditional(refusals(out.slice(0, at), code.slice(0, at))), around };
 }
 
 const CREDENTIAL_NAME = /(?:session|user|token|key|auth(?:entication|orization|header)?|credentials?|jwt|claims)$/i;
 const SETTING_NAME = /skip|optional|allow|public|requir|disabl|enabl|^is|^has/i;
+const PERMISSION_CALL = /^!\s*\(?\s*(?:await\s+)?(?:[\w$]+\.)*(?:is|has|can|verify|validate|check)\w*(?:admin|owner|permission|access|auth\w*|allowed|member|role|staff|manager|session|token|key|signature|secret|logged_?in|signed_?in)\w*\s*(?:\(|$)/i;
+
+/** Splits a condition at an operator outside brackets. */
+function splitAt(text, operator) {
+  const out = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    if ('([{'.includes(text[i])) depth++;
+    else if (')]}'.includes(text[i])) depth--;
+    else if (depth === 0 && text.startsWith(operator, i)) { out.push(text.slice(from, i)); from = i + 2; i++; }
+  }
+  out.push(text.slice(from));
+  return out;
+}
+
+/** True when a condition holds for every caller without a session: !session, !session && !apiKey, post.authorId !== session?.user.id. */
+function meansAnonymous(text, ids) {
+  let t = text.trim();
+  while (t[0] === '(' && balancedRange(t, 0, t.length)[1] === t.length - 1) t = t.slice(1, -1).trim();
+  const either = splitAt(t, '||');
+  if (either.length > 1) return either.some(part => meansAnonymous(part, ids));
+  const both = splitAt(t, '&&');
+  if (both.length > 1) return both.every(part => meansAnonymous(part, ids));
+  const caller = (name) => ids.has(name) || (CREDENTIAL_NAME.test(name) && !SETTING_NAME.test(name));
+  const names = t.match(/[A-Za-z_$][\w$]*/g) || [];
+  const absent = t.match(/^!\s*\(?\s*(?:await\s+)?([A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*)\s*\)?$/);
+  if (absent) {
+    const path = absent[1].split(/\s*\??\.\s*/);
+    return !path.some(n => /skip|optional|allow|public|requir|disabl|enabl/i.test(n)) && (caller(path[0]) || (/^(?:req|request|ctx|context|c|res|locals)$/.test(path[0]) && path.slice(1).some(caller)) || PERMISSION_CALL.test(t));
+  }
+  if (/^!/.test(t)) return PERMISSION_CALL.test(t) || (/\(/.test(t) && names.some(n => ids.has(n)));
+  if (/!==?/.test(t)) return !/!==?\s*(?:null|undefined)\b/.test(t) && names.some(n => caller(n) || n === 'headers' || n === 'cookies');
+  return /===?\s*(?:null|undefined|false)\b/.test(t) && names.some(caller);
+}
+
 /**
  * Blanks the branch of an `if` that only some anonymous callers enter: if (!session && opts.required),
  * if (!session && !isPublic(req)). `if (!session && !apiKey)` stays: nobody without either gets by.
+ * Calls `found` with the offset of each one that mentions the caller.
  */
-function forEveryone(skel, ids) {
+function forEveryone(skel, ids, found = null) {
   let out = skel;
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
     const cond = rangeOf(skel, m.index + m[0].length - 1);
     const text = skel.slice(cond[0] + 1, cond[1]);
-    if (!text.includes('&&')) continue;
-    const absent = (part) => {
-      const name = (part.trim().match(/^!\s*([A-Za-z_$][\w$]*)[\w$?.]*$/) || [])[1];
-      return Boolean(name) && (ids.has(name) || (CREDENTIAL_NAME.test(name) && !SETTING_NAME.test(name)));
-    };
-    if (text.split('&&').every(absent)) continue;
+    if (!text.includes('&&') || meansAnonymous(text, ids)) continue;
+    // if (title && title.length > 80): not about the caller
+    if (!text.split(/&&|\|\|/).some(part => meansAnonymous(part.replace(/^[\s(]+/, ''), ids))) continue;
+    found?.(m.index);
     let k = cond[1] + 1;
     while (/\s/.test(skel[k] || '')) k++;
     const end = skel[k] === '{' ? rangeOf(skel, k)[1] + 1 : expressionEnd(skel, k);
     out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
   }
   return out;
+}
+
+const FUNCTION_START = /^\s*(?:async\b\s*)?(?:function\b|(?:<[^()]*>\s*)?\([\s\S]*?\)\s*(?::[^=]*)?=>|[A-Za-z_$][\w$]*\s*=>)/;
+const STRING_ARG = /^\s*(['"`])[^'"`]*\1\s*$/;
+
+/** Calls that are given the function written around `at`, innermost first: [{ callee, open, index, texts }]. */
+function enclosingCalls(skel, at) {
+  const out = [];
+  let depth = 0;
+  for (let i = at - 1; i >= 0; i--) {
+    if (')]}'.includes(skel[i])) { depth++; continue; }
+    if (!'([{'.includes(skel[i])) continue;
+    if (depth > 0) { depth--; continue; }
+    if (skel[i] !== '(') continue;
+    const callee = (skel.slice(Math.max(0, i - 120), i).match(/([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)?)\s*(?:<[^()]*>\s*)?$/) || [])[1];
+    if (!callee) continue;
+    const args = listRanges(skel, i + 1, rangeOf(skel, i)[1]);
+    const index = args.findIndex(([a, b]) => a <= at && at < b);
+    if (index === -1 || !FUNCTION_START.test(skel.slice(...args[index]))) continue;
+    out.push({ callee: callee.replace(/\s+/g, ''), open: i, index, texts: args.flatMap(([a, b], n) => STRING_ARG.test(skel.slice(a, b)) ? [n] : []) });
+  }
+  return out;
+}
+
+/** True when `at` is in a catch or finally block. */
+function inHandlerOfErrors(skel, at) {
+  for (const m of skel.slice(0, at).matchAll(/\b(?:catch\s*(?:\([^)]*\)\s*)?|finally\s*)\{/g)) {
+    if (at < rangeOf(skel, m.index + m[0].length - 1)[1]) return true;
+  }
+  return false;
+}
+
+/**
+ * Offset of an `if` that lets a request without a credential through while the secret is not set, or -1:
+ * if (token !== process.env.API_KEY) return 401, where both sides are undefined. A test for the missing
+ * value (!token, !process.env.API_KEY), a `Bearer ${...}` text and headers.get(), which gives null, are safe.
+ * `skel` gets those branches blanked.
+ */
+function openWhenUnset(skel, code) {
+  const names = new Map([...code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(process\.env\.\w+)\s*(?:;|\n)/g)].map(m => [m[1], m[2]]));
+  const absent = (text) => new RegExp(`!\\s*\\(?\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`).test(code);
+  const present = (value) => {
+    if (/\.get\(\s*['"][^'"]*['"]\s*\)$/.test(value) || absent(value)) return true;
+    const init = /^[A-Za-z_$][\w$]*$/.test(value) ? (code.match(new RegExp(`\\b(?:const|let|var)\\s+${esc(value)}\\s*(?::[^=;\\n]+)?=\\s*([^;\\n]*)`)) || [])[1] : null;
+    return Boolean(init) && /\.get\(\s*['"][^'"]*['"]\s*\)\s*$|(?:\|\||\?\?)\s*['"`]/.test(init.trim());
+  };
+  let out = skel;
+  let first = -1;
+  for (const m of skel.matchAll(/\bif\s*\(/g)) {
+    const cond = rangeOf(skel, m.index + m[0].length - 1);
+    const open = code.slice(cond[0] + 1, cond[1]).split('||').some(part => {
+      const sides = part.trim().split(/\s*!==?\s*/);
+      if (sides.length !== 2) return false;
+      const secret = sides.find(x => /^process\.env\.\w+$/.test(x) || names.has(x));
+      const value = sides.find(x => x !== secret);
+      if (!secret || !value || !/^[A-Za-z_$][\w$.?[\]'"()-]*$/.test(value)) return false;
+      return !absent(secret) && !(names.has(secret) && absent(names.get(secret))) && !present(value);
+    });
+    if (!open) continue;
+    if (first === -1) first = m.index;
+    let k = cond[1] + 1;
+    while (/\s/.test(skel[k] || '')) k++;
+    const end = skel[k] === '{' ? rangeOf(skel, k)[1] + 1 : expressionEnd(skel, k);
+    out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
+  }
+  return { at: first, skel: out };
 }
 
 /** End of an if / else if / else chain that starts at `from`. */
@@ -394,12 +502,15 @@ export function firstWrite(skel) {
  * `if (!cookie) return null; await verifyToken(cookie)` lets a request without a cookie through.
  * Returning early because the caller is known (if (session) return session.user; throw ...) is fine.
  */
-function beforeFirstExit(skel, identities) {
+function beforeFirstExit(skel, identities, code = null) {
   const known = new Set([...identityVariables(skel), ...identities]);
   for (const m of skel.matchAll(/\breturn\b/g)) {
     const cond = skel.slice(Math.max(0, m.index - 300), m.index).match(/\bif\s*\(([^!=]*)\)\s*\{?\s*$/);
     if (cond && (cond[1].match(/[A-Za-z_$][\w$]*/g) || []).some(id => known.has(id))) continue;
-    return skel.slice(0, expressionEnd(skel, m.index));
+    const end = expressionEnd(skel, m.index);
+    // with `code`: a refusal for another reason (return { status: 400 }) is no way through either
+    if (code && /\b[45]\d\d\b|\berror\b|\bResponse\b|^return\s+(?:denied|response|result)\b/i.test(code.slice(m.index, end))) continue;
+    return skel.slice(0, end);
   }
   return skel;
 }
@@ -553,13 +664,19 @@ function createResolver(project, extraAuth) {
     // try { ... throw ... } catch { return null }: the error never reaches the caller
     const swallowed = swallowingTries(skel, THROWS);
     for (const [o, c] of swallowed) skel = skel.slice(0, o) + skel.slice(o, c).replace(new RegExp(THROWS.source, 'g'), blank) + skel.slice(c);
-    const nested = hops > 1 ? calls(fn.file, skel, hops - 1, name, THROWS) : [];
+    const nested = hops > 1 ? calls(fn.file, skel, hops - 1, name, THROWS).filter(c => c.kind !== 'maybe') : [];
     const identities = boundIdentities(skel, nested);
     const first = beforeFirstExit(skel, identities);
+    const answered = beforeFirstExit(skel, identities, code);
+    // if (!process.env.API_SECRET) return true: open to everyone while the secret is not set
+    const opens = /\bif\s*\(\s*!\s*[\w$.?]+\s*\)\s*(?:\{[^{}]*?)?\breturn\s+true\b/.test(code);
     let kind = null;
     if (nested.some(c => c.kind === 'throws' && c.start < first.length) || bodyEnforces(first, code, extraAuth, { stops: THROWS, identities, swallowed })) kind = 'throws';
-    else if (bodyEnforces(skel, code, extraAuth, { stops: RESPONDS, identities }) || nested.some(c => c.kind === 'responds' && passesOn(skel, boundIdentities(skel, [c])))) kind = 'responds';
-    else if (nested.length || identityVariables(skel).size || readsIdentity(skel)) kind = 'answers';
+    else if (bodyEnforces(answered, code, extraAuth, { stops: RESPONDS, identities }) || nested.some(c => c.kind === 'responds' && passesOn(answered, boundIdentities(answered, [c])))) kind = 'responds';
+    else if (opens) kind = null;
+    else if (nested.length || identityVariables(skel).size || readsIdentity(skel) || comparesSecret(code) || readsCookieSession(skel)) kind = 'answers';
+    // if (!options?.skipAuth) { auth = await checkAuth(req); if (!auth) error = () => unauthorized(); } return { auth, error };
+    if ((!kind || kind === 'answers') && refusesSome(getSkeleton(fn.file).slice(fn.from, fn.to + 1), code)) kind = 'maybe';
     const verdict = kind ? { kind, async: fn.async, file: fn.file } : null;
     known.set(key, verdict);
     return verdict;
@@ -570,6 +687,31 @@ function createResolver(project, extraAuth) {
     for (const m of skel.matchAll(new RegExp(IDENTITY_CALL.source + '|\\bauth\\s*\\(', 'g'))) {
       const open = m.index + m[0].length - 1;
       if (!LOOKUP_ARGS.test(skel.slice(open + 1, balancedRange(skel, open)[1]))) return true;
+    }
+    return false;
+  };
+
+  /** return secureCompare(req.headers.get('authorization'), `Bearer ${env.CRON_SECRET}`) */
+  const comparesSecret = (code) => /env\.\w*(?:SECRET|TOKEN|PASSWORD|KEY)/.test(code) &&
+    (/\b\w*(?:compare|equals?)\w*\s*\([^;]*\benv\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/i.test(code) || /\breturn\s+[\w$.?()'"\-[\]]+\s*===?\s*(?:`[^`$]*\$\{\s*)?(?:process\.)?env\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/.test(code));
+
+  /** A token taken from a cookie and then looked up: the session it stands for. */
+  const readsCookieSession = (skel) => {
+    if (!/cookie/i.test(skel)) return false;
+    const jars = ['cookies?', ...[...skel.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*[^;\n]*\bcookies?\b/g)].map(m => esc(m[1]))].join('|');
+    for (const m of skel.matchAll(new RegExp(`\\b(?:const|let)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*[^;\\n]*\\b(?:${jars})\\b[^;\\n]*`, 'g'))) {
+      if (new RegExp(`\\bawait\\s+[\\w$.]+\\s*\\([^;]*(?<![\\w$])${esc(m[1])}(?![\\w$])`).test(skel.slice(m.index + m[0].length))) return true;
+    }
+    return false;
+  };
+
+  /** A missing caller is refused somewhere in the body, or noted as an error for the caller of this helper to return. */
+  const refusesSome = (skel, code) => {
+    for (const m of skel.matchAll(/\bif\s*\(\s*!\s*([A-Za-z_$][\w$]*)[\w$?.]*\s*\)\s*/g)) {
+      if (!identityVariables(skel).has(m[1])) continue;
+      const k = m.index + m[0].length;
+      const branch = code.slice(k, skel[k] === '{' ? rangeOf(skel, k)[1] : expressionEnd(skel, k));
+      if (/\b(?:error|response|denied)\w*\s*[=:](?![=>])[^;]*(?:\bunauthori[sz]ed\b|\bforbidden\b|\b40[13]\b)/i.test(branch)) return true;
     }
     return false;
   };
@@ -609,8 +751,24 @@ function createResolver(project, extraAuth) {
     return out;
   };
 
-  /** const denied = await requireStaff(); if (denied) return denied; also with `instanceof Response` and statements before the return. */
-  const passesOn = (skel, ids) => ids.some(id => new RegExp(`\\bif\\s*\\(\\s*${esc(id)}(?:\\s+instanceof\\s+[\\w$]+)?\\s*\\)\\s*(?:\\{[^{}]*?)?\\breturn\\s+${esc(id)}(?![\\w$])`).test(skel));
+  /**
+   * const denied = await requireStaff(); if (denied) return denied; also with `instanceof Response` and statements
+   * before the return, if (result.error) return ..., if ('error' in result) return ... and if (isAuthError(result)) return ...
+   */
+  const passesOn = (skel, ids) => ids.some(id => {
+    if (new RegExp(`\\bif\\s*\\(\\s*${esc(id)}(?:\\s+instanceof\\s+[\\w$]+)?\\s*\\)\\s*(?:\\{[^{}]*?)?\\breturn\\s+${esc(id)}(?![\\w$])`).test(skel)) return true;
+    const refused = `(?:${esc(id)}\\s*\\??\\.\\s*(?:error|errorResponse|response|denied|failure)|(['"])\\s*\\1\\s+in\\s+${esc(id)}|is\\w*(?:Error|Response|Denied|Unauthorized|Failure)\\s*\\(\\s*${esc(id)}\\s*\\))`;
+    for (const m of skel.matchAll(new RegExp(`\\bif\\s*\\(\\s*${refused}\\s*\\)\\s*`, 'g'))) {
+      const k = m.index + m[0].length;
+      const branch = skel[k] === '{' ? skel.slice(k, rangeOf(skel, k)[1]) : skel.slice(k, expressionEnd(skel, k));
+      if (/\breturn\b|\bthrow\b/.test(surely(branch))) return true;
+    }
+    return false;
+  });
+
+  /** const { auth, error } = await parseRequest(req); if (error) return error(): the names that can carry a refusal. */
+  const refusalNames = (skel, call) => boundIdentities(skel, [call]).filter(n => /error|response|denied/i.test(n) &&
+    new RegExp(`\\bif\\s*\\(\\s*${esc(n)}\\s*\\)\\s*(?:\\{[^{}]*?)?\\breturn\\b`).test(skel));
 
   /** Names a body declares itself. */
   const localBindings = (skel) => {
@@ -633,6 +791,28 @@ function createResolver(project, extraAuth) {
     return out;
   };
 
+  /** if (!(await hasCronSecret(req))) return new Response(null, { status: 401 }) */
+  const turnedAway = (skel, call) => {
+    for (const m of skel.matchAll(new RegExp(`\\bif\\s*\\(\\s*!\\s*\\(?\\s*(?:await\\s+)?${call.name.split('.').map(esc).join('\\s*\\.\\s*')}\\s*\\(`, 'g'))) {
+      const cond = rangeOf(skel, skel.indexOf('(', m.index));
+      const args = rangeOf(skel, m.index + m[0].length - 1);
+      if (!/^\s*\)?\s*$/.test(skel.slice(args[1] + 1, cond[1]))) continue;
+      let k = cond[1] + 1;
+      while (/\s/.test(skel[k] || '')) k++;
+      const branch = skel[k] === '{' ? skel.slice(k, rangeOf(skel, k)[1]) : skel.slice(k, expressionEnd(skel, k));
+      if (/\breturn\b|\bthrow\b/.test(surely(branch)) || THROWS.test(surely(branch))) return true;
+    }
+    return false;
+  };
+
+  /** The helper of a body that refuses only some anonymous callers and whose refusal the body returns, or null. */
+  const maybe = (file, body, code) => {
+    const skel = withoutDeferred(body, { work: true });
+    const optsOut = (x) => { const open = skel.indexOf('(', x.start); return OPTS_OUT.test(code.slice(open, rangeOf(skel, open)[1])); };
+    const c = calls(file, unconditional(skel), MAX_HOPS).find(x => x.kind === 'maybe' && !optsOut(x) && (refusalNames(skel, x).length || passesOn(skel, boundIdentities(skel, [x]))));
+    return c ? `${c.name}()` + (c.file === file ? '' : ` (${relOf(c.file)})`) : null;
+  };
+
   /**
    * The helper whose check protects a body: "currentUserId()" or "currentUserId() (lib/user.ts)".
    * null when the body calls none, or calls one and ignores its answer.
@@ -645,10 +825,49 @@ function createResolver(project, extraAuth) {
     const throwing = found.find(c => c.kind === 'throws');
     if (throwing) return label(throwing);
     for (const c of found) {
+      if (c.kind === 'maybe') continue;
+      if (turnedAway(skel, c)) return label(c);
       const ids = boundIdentities(skel, [c]);
       if (!ids.length) continue;
       if (bodyEnforces(skel, code, extraAuth, { ...options, identities: ids })) return label(c);
       if (c.kind === 'responds' && passesOn(skel, ids)) return label(c);
+    }
+    return null;
+  };
+
+  /** Blanks requireUser(); without await: the handler goes on before it rejects. Calls `found` with each name. */
+  const withoutFloating = (file, skel, found = null) => skel.replace(/(^|[;{}\n])([ \t]*(?:void\s+)?)([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)(?=\s*\([^;\n]*\)\s*(?:;|\n|$))/g,
+    (all, start, space, name, at) => {
+      // promise\n  .then(f)\n, and the last line of a multi-line expression, are not statements of their own
+      if (start === '\n' && /[=(,&|?:+]\s*$|\b(?:await|return)\s*$/.test(skel.slice(Math.max(0, at - 40), at))) return all;
+      if (!locate(file, name)?.async) return all;
+      found?.(name);
+      return start + blank(space + name);
+    });
+
+  /**
+   * Why a check found in a handler body does not stop every anonymous caller, or null:
+   * { state: 'unprotected' | 'unknown', kind: 'floating' | 'condition' | 'unset' | 'write', name, at }.
+   * `end`: only the code before it counts (a database write).
+   */
+  const weakness = (file, skel, code, options = {}, end = skel.length) => {
+    const holds = (text) => bodyEnforces(text, code, extraAuth, options) || Boolean(check(file, text, code, options));
+    const part = skel.slice(0, end);
+    let name = null;
+    const awaited = withoutFloating(file, part, n => { name = name || n; });
+    if (name && !holds(awaited)) return { state: 'unprotected', kind: 'floating', name };
+    const ids = new Set([...identityVariables(awaited), ...boundIdentities(awaited, calls(file, awaited, MAX_HOPS))]);
+    let at = -1;
+    const every = forEveryone(awaited, ids, i => { if (at === -1) at = i; });
+    if (at !== -1 && !holds(every)) return { state: 'unknown', kind: 'condition', at };
+    if (/!==?/.test(every) && code.includes('process.env.')) {
+      const unset = openWhenUnset(every, code);
+      if (unset.at !== -1 && !holds(unset.skel)) return { state: 'unknown', kind: 'unset', at: unset.at };
+    }
+    if (!/\bcatch\b|\bfinally\b/.test(skel)) return null;
+    for (const m of skel.matchAll(DB_WRITE)) {
+      if (m[1] && BOOKKEEPING.test(m[1])) continue;
+      if (inHandlerOfErrors(skel, m.index) && reach(file, skel, code, m.index) !== 'checked') return { state: 'unknown', kind: 'write', at: m.index };
     }
     return null;
   };
@@ -662,11 +881,9 @@ function createResolver(project, extraAuth) {
   const reach = (file, skel, code, at, given) => {
     const path = pathTo(skel, code, at);
     const { around } = path;
-    // requireUser(); without await: the handler runs before it rejects
-    const awaited = path.before.replace(/(^|[;{}\n])([ \t]*(?:void\s+)?)([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)(?=\s*\([^;\n]*\)\s*(?:;|\n|$))/g,
-      (all, start, space, name) => locate(file, name)?.async ? start + blank(space + name) : all);
+    const awaited = withoutFloating(file, path.before);
     const before = forEveryone(awaited, identityVariables(awaited));
-    const swallowed = swallowingTries(skel).filter(([o, c]) => !(o < at && at < c));
+    const swallowed = [...swallowingTries(skel).filter(([o, c]) => !(o < at && at < c)), ...path.lost];
     const seen = calls(file, before, MAX_HOPS, null, undefined, swallowed, given);
     const ids = new Set([...identityVariables(before), ...boundIdentities(before, seen.filter(c => c.kind === 'answers'))]);
     // if (session) return handler(req), and the else branch of if (!session)
@@ -746,6 +963,20 @@ function createResolver(project, extraAuth) {
       for (const m of skel.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\{[^;]*?\\})\\s*=\\s*${esc(own)}\\s*(?:;|\\n)`, 'g'))) names.add(boundName(m[1], key));
     }
     names.delete(null);
+    /** Arguments that are a string parameter of this function: withUser(scope, async (req) => { ... }) with `scope: string`. */
+    const stringArgs = (open) => listRanges(skel, open + 1, rangeOf(skel, open)[1]).flatMap(([a, b], i) => {
+      const at = params.findIndex(p => (p.match(/^([A-Za-z_$][\w$]*)/) || [])[1] === skel.slice(a, b).trim());
+      return at !== -1 && (texts.includes(at) || /^[\w$]+\s*:\s*string\s*$/.test(params[at])) ? [i] : [];
+    });
+    /** Names of functions passed next to argument `index` of the call whose "(" is at `open`. */
+    const passedTo = (open, index) => {
+      const passed = new Map();
+      listRanges(skel, open + 1, rangeOf(skel, open)[1]).forEach(([a, b], i) => {
+        const arg = skel.slice(a, b).trim();
+        if (i !== index && /^[A-Za-z_$][\w$]*$/.test(arg) && arg !== 'undefined') passed.set(i, given.get(arg) || { file: fn.file, name: arg });
+      });
+      return passed;
+    };
     const states = [];
     for (const name of names) {
       // if (typeof scopeOrHandler === 'string') return run(handler, scopeOrHandler): there it is not the handler
@@ -754,13 +985,13 @@ function createResolver(project, extraAuth) {
         if (use.at > end) continue;
         if (pathTo(skel, code, use.at).around.some(({ cond, negated }) => !negated && notFunction.test(code.slice(cond[0], cond[1] + 1)))) continue;
         const here = reach(fn.file, skel, code, use.at, given);
-        if (here === 'checked' || use.call) { states.push(here); continue; }
-        const passed = new Map();
-        listRanges(skel, use.open + 1, rangeOf(skel, use.open)[1]).forEach(([a, b], i) => {
-          const arg = skel.slice(a, b).trim();
-          if (i !== use.index && /^[A-Za-z_$][\w$]*$/.test(arg) && arg !== 'undefined') passed.set(i, given.get(arg) || { file: fn.file, name: arg });
-        });
-        const there = locate(fn.file, use.callee) ? guards(fn.file, use.callee, use.index, use.key, passed, hops - 1) : 'open';
+        if (here === 'checked') { states.push(here); continue; }
+        // const withTeam = (handler) => withUser(async (req) => { ...; return handler(req); }): withUser() decides too
+        const outer = enclosingCalls(skel, use.at).filter(c => locate(fn.file, c.callee))
+          .map(c => guards(fn.file, c.callee, c.index, null, passedTo(c.open, c.index), hops - 1, [...c.texts, ...stringArgs(c.open)]));
+        if (outer.includes('checked')) { states.push('checked'); continue; }
+        if (use.call) { states.push(outer.includes('partly') ? 'partly' : here); continue; }
+        const there = locate(fn.file, use.callee) ? guards(fn.file, use.callee, use.index, use.key, passedTo(use.open, use.index), hops - 1) : 'open';
         states.push(there === 'open' ? here : there);
       }
     }
@@ -820,6 +1051,32 @@ function createResolver(project, extraAuth) {
     return client ? named(client.state, chain[1], client.file) : null;
   };
 
+  /**
+   * What the function a dispatcher hands the request to does: return getHandler(req, res), declared as a
+   * function or as const getHandler = withTeam(async (req, res) => { ... }). Like wrapper().
+   */
+  const handler = (file, name, depth = 0) => {
+    if (depth > 4) return null;
+    const own = getSkeleton(file) || '';
+    const decl = new RegExp(`\\b(?:const|let|var)\\s+${esc(name)}\\s*(?::[^=;]+)?=(?![=>])\\s*`).exec(own);
+    if (decl && !findFunction(own, name)) {
+      const from = decl.index + decl[0].length;
+      const end = expressionEnd(own, from);
+      return wrapper(file, own.slice(from, end), getCode(file).slice(from, end));
+    }
+    const imported = decl ? null : importsOf(file).get(name);
+    if (imported?.exported && imported.exported !== '*' && !locate(file, name)) return handler(imported.file, imported.exported, depth + 1);
+    const fn = locate(file, name);
+    if (!fn) return null;
+    const skel = getSkeleton(fn.file).slice(fn.from, fn.to + 1);
+    const code = getCode(fn.file).slice(fn.from, fn.to + 1);
+    const write = firstWrite(skel);
+    const holds = (text) => bodyEnforces(text, code, extraAuth) || Boolean(check(fn.file, text, code));
+    if (!holds(skel) || (write && !holds(skel.slice(0, write.end)))) return null;
+    const weak = weakness(fn.file, skel, code, {}, write ? write.end : skel.length);
+    return weak?.state === 'unprotected' ? null : { checked: !weak, label: `${name}()` + (fn.file === file ? '' : ` (${relOf(fn.file)})`) };
+  };
+
   /** State of the .use(async ({ next }) => { ... }) middleware in a client expression. */
   const middlewareState = (file, skel, code) => {
     let best = 'open';
@@ -864,7 +1121,7 @@ function createResolver(project, extraAuth) {
     return parent && parent.state !== 'open' ? parent : { state, file };
   };
 
-  return { check, wrapper };
+  return { check, wrapper, handler, weakness, maybe };
 }
 
 // Options that switch a wrapper's check off for one route

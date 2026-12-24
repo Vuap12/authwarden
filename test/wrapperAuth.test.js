@@ -98,6 +98,7 @@ export function withTeam(scopeOrHandler: string | H, handler?: H): R {
 `;
   await is('protected', either, `withTeam('posts/create', ${HANDLER})`);
   await is('protected', either);
+  await is('protected', either.replace('function withTeam', 'function withUser') + 'export const withTeam = (scope, handler) => withUser(scope, async (req) => handler(req));\n', `withTeam('posts', ${HANDLER})`);
 });
 
 test('a wrapper that lets some requests through without a check is unknown, not protected', async () => {
@@ -143,6 +144,13 @@ test('options with a handler, nested wrappers and named handlers', async () => {
   await is('protected', wrap(`${REJECT}\n    return handler(req);`).replace('(handler)', '({ handler })'), `withTeam({ handler: ${HANDLER} })`);
   await is('protected', wrap(`${REJECT}\n    return handler(req);`) + "export const withLog = (handler) => async (req) => { log(req); return handler(req); };\n", `withLog(withTeam(${HANDLER}))`, 'withLog, withTeam');
   await is('protected', wrap(`${REJECT}\n    return handler(req);`), `withTeam(create);\nasync function create(req) {\n  await db.post.create({ data: { title: 'x' } });\n  return Response.json({});\n}`);
+});
+
+test('a wrapper written with another wrapper is followed', async () => {
+  const outer = (inner) => wrap(inner).replace('withTeam', 'withUser') + "export const withTeam = (scope, handler) => withUser(async (req, session) => {\n  const other = mismatch(req);\n  if (other) return other;\n  try {\n    return await handler(req, session);\n  } catch (e) {\n    return new Response('x', { status: 400 });\n  }\n});\nfunction mismatch(req) { return req.a !== req.b ? new Response('x', { status: 403 }) : null; }\n";
+  await is('protected', outer(`${REJECT}\n    return handler(req, session);`), `withTeam('posts', ${HANDLER})`);
+  await is('unprotected', outer('return handler(req);'), `withTeam('posts', ${HANDLER})`);
+  await is('unknown', outer(`if (req.open) return handler(req);\n    ${REJECT}\n    return handler(req);`), `withTeam('posts', ${HANDLER})`);
 });
 
 test('the clients of safe actions are followed to their .use() middleware', async () => {
@@ -194,9 +202,16 @@ test('a rate limit for anonymous callers is not an auth check', async () => {
 test('a request value compared with a secret of the environment is an auth check', async () => {
   const page = (cond, reject = "return res.status(401).json({ message: 'Unauthorized' });") => ({ 'pages/api/jobs/send.ts': `export default async function handle(req, res) {\n  const token = req.headers.authorization?.split(' ')[1];\n  if (${cond}) {\n    ${reject}\n  }\n  await db.post.create({ data: req.body });\n  res.json({});\n}\n` });
   const state = async (...a) => (await scan(page(...a))).route.auth;
-  assert.equal(await state('token !== process.env.INTERNAL_API_KEY'), 'protected');
-  assert.equal(await state('token !== process.env.INTERNAL_API_KEY', "res.status(401).json({ message: 'Unauthorized' });\n    return;"), 'protected');
-  assert.equal(await state('process.env.CRON_SECRET != token'), 'protected');
+  assert.equal(await state('!token || token !== process.env.INTERNAL_API_KEY'), 'protected');
+  assert.equal(await state('!process.env.INTERNAL_API_KEY || token !== process.env.INTERNAL_API_KEY'), 'protected');
+  assert.equal(await state('!token || token !== process.env.INTERNAL_API_KEY', "res.status(401).json({ message: 'Unauthorized' });\n    return;"), 'protected');
+  assert.equal(await state('!token || process.env.CRON_SECRET != token'), 'protected');
+  // no header and no secret configured: undefined !== undefined is false, so the request gets through
+  for (const cond of ['token !== process.env.INTERNAL_API_KEY', 'process.env.CRON_SECRET != token']) {
+    const { route } = await scan(page(cond));
+    assert.equal(route.auth, 'unknown', cond);
+    assert.match(route.evidence, /line 3 lets a request without a credential through while the secret is not set/);
+  }
   assert.equal(await state("process.env.API_KEY !== 'x'"), 'unprotected');
   assert.equal(await state('process.env.API_KEY !== undefined'), 'unprotected');
   assert.equal(await state('token !== process.env.NODE_ENV'), 'unprotected');
