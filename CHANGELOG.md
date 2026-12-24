@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.18.0
 
 ### Changed
 - The terminal report shows more than three `AUTH-003` findings with LOW confidence as one line with their number, so they no longer bury the other findings. `--show-all` lists them. Nothing else changes: they count in the summary and for `--fail-on`, and JSON, SARIF, Markdown and HTML reports contain every finding.
