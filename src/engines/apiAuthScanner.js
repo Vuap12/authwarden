@@ -348,8 +348,17 @@ export function scanApiAuth(file, ctx = {}) {
   // viaHelper: the check sits in a function the body calls (const owner = await currentUserId()),
   //   declared in this file or imported; names it for the evidence.
   // lateCheck: the body has a check, but only after it has written to the database; line of that write.
+  // viaWrapper: { checked, label } of the project function the handler is passed to
   let viaHelper = null;
   let lateCheck = null;
+  let viaWrapper = null;
+  /** True when the function a handler is passed to turns anonymous callers away: withTeam(async (req) => { ... }) */
+  const wrapperChecks = (from, to) => {
+    viaWrapper = JS_ROUTE_EXTS.has(file.ext) && project ? helperAuth(project, extraAuth).wrapper(file, skeleton.slice(from, to), code.slice(from, to)) : null;
+    if (viaWrapper?.checked) viaHelper = viaWrapper.label;
+    return Boolean(viaWrapper?.checked);
+  };
+  const partlyChecked = () => `${viaWrapper.label} checks the caller, but not provably on every path to the handler; if it does, list its name under "authIdentifiers"`;
   const helperCheck = (skel, text, options) => JS_ROUTE_EXTS.has(file.ext) ? helperAuth(project, extraAuth).check(file, skel, text, options) : null;
   const enforces = (skel, text, start, routePath = null) => {
     viaHelper = null;
@@ -520,6 +529,10 @@ export function scanApiAuth(file, ctx = {}) {
     /** export const GET = [wrapper(] async (...) => {} | listUsers  — only this statement is read */
     const constHandlerAuth = (m) => {
       const after = m.index + m[0].length;
+      return constHandlerBodyAuth(m) || wrapperChecks(after, statementEnd(after));
+    };
+    const constHandlerBodyAuth = (m) => {
+      const after = m.index + m[0].length;
       const stmtEnd = statementEnd(after);
       const init = skeleton.slice(after, stmtEnd);
       const firstParen = init.indexOf('(');
@@ -573,6 +586,7 @@ export function scanApiAuth(file, ctx = {}) {
       const lineNo = lineOf(code, h.index);
       viaHelper = null;
       lateCheck = null;
+      viaWrapper = null;
       const inHandler = h.judge();
       const helper = inHandler ? viaHelper : null;
       const noAuth = noAuthEvidence();
@@ -580,7 +594,7 @@ export function scanApiAuth(file, ctx = {}) {
 
       const mw = inHandler ? null : findNextMiddlewareGuard(project, relPath, routeUrl);
       const hasAuth = inHandler || mw?.state === 'protected';
-      const isUnknown = !hasAuth && mw?.state === 'unknown';
+      const isUnknown = !hasAuth && (mw?.state === 'unknown' || Boolean(viaWrapper));
       recordRoute({
         method, path: routeUrl, line: lineNo, framework: 'Next.js',
         auth: hasAuth ? 'protected' : isUnknown ? 'unknown' : 'unprotected',
@@ -589,6 +603,7 @@ export function scanApiAuth(file, ctx = {}) {
         ...(hasAuth && !inHandler ? { proxyOnly: true } : {}),
         evidence: inHandler ? (helper ? `auth check in ${helper}` : 'auth check in handler')
           : hasAuth ? `middleware (${mw.file})`
+          : viaWrapper ? partlyChecked()
           : isUnknown ? `middleware (${mw.file}): ${mw.reason}`
           : noAuth
       });
@@ -615,7 +630,7 @@ export function scanApiAuth(file, ctx = {}) {
             file: relPath,
             line: lineNo,
             snippet: lines[lineNo - 1]?.trim(),
-            ...(signup ? { confidence: 'LOW' } : {}),
+            ...(signup || viaWrapper ? { confidence: 'LOW' } : {}),
             description: `State-altering endpoint "${method} ${routeUrl}" lacks obvious authentication or session verification logic.` + note + (signup ? REGISTRATION_NOTE : ''),
             remediation: `Verify the requesting user's session before performing database mutations.`
           });
@@ -693,7 +708,8 @@ export function scanApiAuth(file, ctx = {}) {
       }
       viaHelper = null;
       lateCheck = null;
-      const inHandler = wrapped || (body ? enforces(outsideSkel, outsideCode, body[0], routeUrl) : false);
+      viaWrapper = null;
+      const inHandler = wrapped || (body ? enforces(outsideSkel, outsideCode, body[0], routeUrl) : false) || (!fn && wrapperChecks(after, statementEnd(after)));
       const helper = viaHelper;
       const noAuth = noAuthEvidence();
       const note = lateNote();
@@ -703,7 +719,8 @@ export function scanApiAuth(file, ctx = {}) {
       };
       const mw = inHandler ? null : findNextMiddlewareGuard(project, relPath, routeUrl);
       const hasAuth = inHandler || mw?.state === 'protected';
-      const isUnknown = !hasAuth && mw?.state === 'unknown';
+      const isUnknown = !hasAuth && (mw?.state === 'unknown' || Boolean(viaWrapper));
+      const partly = viaWrapper ? partlyChecked() : null;
 
       // Methods the handler branches on; requests that match no branch usually fall through to GET
       const found = [...new Set([...bodyCode.matchAll(/\bmethod\s*[!=]==?\s*['"](GET|POST|PUT|DELETE|PATCH)['"]|\bcase\s+['"](GET|POST|PUT|DELETE|PATCH)['"]/g)].map(m => m[1] || m[2]))];
@@ -729,6 +746,7 @@ export function scanApiAuth(file, ctx = {}) {
           evidence: inHandler ? (wrapped ? 'auth wrapper on handler' : helper ? `auth check in ${helper}` : 'auth check in handler')
             : hasAuth ? `middleware (${mw.file})`
             : viaDelegate ? `auth check in ${viaDelegate}`
+            : partly ? partly
             : isUnknown ? `middleware (${mw.file}): ${mw.reason}`
             : noAuth
         });
@@ -791,6 +809,7 @@ export function scanApiAuth(file, ctx = {}) {
         name: m[1], index: m.index,
         body: brace !== -1 && brace < end ? balancedRange(skeleton, brace) : null,
         params: init.slice(0, arrow),
+        value: [after, end],
         wrapped: isAuthName(chain) && !NON_ENFORCING.test(code.slice(after, after + arrow))
       });
     }
@@ -809,12 +828,13 @@ export function scanApiAuth(file, ctx = {}) {
       const hasMutation = /\bprisma\.|\bdb\.|\bquery\s*\(|delete|update|create|insert/i.test(bodySkel);
       viaHelper = null;
       lateCheck = null;
-      const hasAuth = Boolean(act.wrapped) || (body ? bodyHasAuth(body[0], body[1]) : false);
+      viaWrapper = null;
+      const hasAuth = Boolean(act.wrapped) || (body ? bodyHasAuth(body[0], body[1]) : false) || (act.value ? wrapperChecks(...act.value) : false);
 
       recordRoute({
         method: 'ACTION', path: fnName + '()', line: lineNo, framework: 'Next.js Server Action',
-        auth: hasAuth ? 'protected' : 'unprotected',
-        evidence: viaHelper ? `auth check in ${viaHelper}` : hasAuth ? 'auth check in action' : noAuthEvidence()
+        auth: hasAuth ? 'protected' : viaWrapper ? 'unknown' : 'unprotected',
+        evidence: viaHelper ? `auth check in ${viaHelper}` : hasAuth ? 'auth check in action' : viaWrapper ? partlyChecked() : noAuthEvidence()
       });
 
       if (hasMutation && !hasAuth && !/login|signin|register|signup/i.test(fnName)) {
@@ -825,6 +845,7 @@ export function scanApiAuth(file, ctx = {}) {
           file: relPath,
           line: lineNo,
           snippet: lines[lineNo - 1]?.trim(),
+          ...(viaWrapper ? { confidence: 'LOW' } : {}),
           description: `Server Action "${fnName}" mutates data but does not verify caller session/authentication. Server Actions are publicly invokable RPCs.` + lateNote(),
           remediation: `Always verify identity: const user = await getCurrentUser(); if (!user) throw new Error('Unauthorized');`
         });

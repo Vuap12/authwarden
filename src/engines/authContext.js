@@ -90,7 +90,10 @@ const TERMINATING = /\breturn\b(?!\s+next\s*\(\s*\))|\bthrow\b|\bredirect\w*\s*\
 // Unmistakably turning the caller away (used for the statement after a positive check, and for else branches)
 const STRONG_REJECTION = /\b40[13]\b|\bthrow\b|\bredirect\w*\s*\(|\b(?:unauthorized|forbidden)\s*\(|\bnext\s*\(\s*(?:new\s+\w*Error|err\w*)\b/;
 // A lookup of some *other* record is not the caller: getUser(params.id), getUser(email), ensureUser(email)
-export const LOOKUP_ARGS = /\b(?:params|query|body|searchParams|args|input|data|email|username|userName|name|payload|values|form|uid|targetUid|targetId)\b|\bid\b|Id\b/;
+export const LOOKUP_ARGS = /\b(?:params|query|body|searchParams|args|input|data|email|username|userName|name|payload|values|form|uid|targetUid|targetId|json|formData)\b|\bid\b|Id\b/;
+
+// getUser(await req.json()): the caller picks the record
+const REQUEST_DATA = /\(\s*(?:await\s+)?[\w$.]+\.\s*(?:json|formData)\s*\(/;
 
 /** Identifiers that hold the caller's identity: const session = await auth(); const { userId } = auth(); */
 export function identityVariables(skel) {
@@ -100,10 +103,16 @@ export function identityVariables(skel) {
   for (const m of skel.matchAll(re)) {
     const rhs = m[2];
     // getAuth().getUser(uid): any call in the chain that is given a record key makes it a lookup
-    const lookup = [...rhs.matchAll(/[\w$.]+\s*\(([^()]*)\)/g)].some(c => LOOKUP_ARGS.test(c[1]));
+    const lookup = [...rhs.matchAll(/[\w$.]+\s*\(([^()]*)\)/g)].some(c => LOOKUP_ARGS.test(c[1])) || REQUEST_DATA.test(rhs);
     const isIdentity = (IDENTITY_CALL.test(rhs) || AUTH_CALL.test(rhs) || IDENTITY_REF.test(rhs)) && !lookup;
     if (!isIdentity) continue;
     for (const id of patternBindings(m[1])) vars.add(id);
+  }
+  // let session; ... session = await auth(): empty until the caller is known
+  for (const m of skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?![=>])\s*await\s+([^;\n]*)/g)) {
+    if (vars.has(m[1]) || !(IDENTITY_CALL.test(m[2]) || AUTH_CALL.test(m[2]))) continue;
+    if (REQUEST_DATA.test(m[2]) || [...m[2].matchAll(/[\w$.]+\s*\(([^()]*)\)/g)].some(c => LOOKUP_ARGS.test(c[1]))) continue;
+    if (new RegExp(`\\blet\\s+${m[1].replace(/\$/g, '\\$')}\\s*(?::[^=;\\n]+(?:<[^;\\n]*>)?)?\\s*(?:=\\s*(?:null|undefined)\\s*)?(?:;|\\n)`).test(skel)) vars.add(m[1]);
   }
   return vars;
 }
@@ -215,6 +224,36 @@ function hasEnforcingCall(skel, options = {}) {
   return false;
 }
 
+const ENV_SECRET = (() => {
+  const secret = '(?:process\\.)?env\\.\\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)\\w*';
+  const value = '(?!undefined\\b|null\\b|true\\b|false\\b|(?:process\\.)?env\\.)[A-Za-z_$][\\w$.?]*';
+  return new RegExp(`^\\(\\s*(?:${value}\\s*!==?\\s*${secret}|${secret}\\s*!==?\\s*${value})\\s*\\)$`);
+})();
+
+// Turning somebody away for who they are, or for a credential they did not show
+const AUTH_REFUSAL = /\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden|not\s+(?:logged|signed)\s+in|\bredirect\w*\s*\(/i;
+const AUTH_CONDITION = /token|api_?key|credential|auth|session|user|secret|signature|jwt|\bkey\b/i;
+
+/**
+ * What a branch for anonymous callers does on every path. A nested `if` without an `else` may not run,
+ * so its throw or return is blanked unless it refuses the caller for a missing credential:
+ *   if (!session) { const { success } = await limit(ip); if (!success) throw new Error('Too many requests'); }
+ * lets everyone below the limit through. Same length as the input.
+ */
+export function surely(skel, codeText = skel) {
+  let out = skel;
+  for (const m of skel.matchAll(/\bif\s*\(/g)) {
+    const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
+    let k = c + 1;
+    while (/\s/.test(skel[k] || '')) k++;
+    const end = skel[k] === '{' ? balancedRange(skel, k)[1] + 1 : (() => { const at = skel.slice(k).search(/;|\n/); return at === -1 ? skel.length : k + at + 1; })();
+    if (/^\s*else\b/.test(skel.slice(end, end + 200))) continue;
+    if (AUTH_CONDITION.test(skel.slice(o, c + 1)) || AUTH_REFUSAL.test(codeText.slice(k, end))) continue;
+    out = out.slice(0, k) + out.slice(k, end).replace(/[^\n{}]/g, ' ') + out.slice(end);
+  }
+  return out;
+}
+
 /**
  * True when a function body enforces auth:
  *  - it calls something that rejects on its own (not inside a try/catch that swallows the error), or
@@ -244,6 +283,8 @@ export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = 
     `${subject}[\\w$.?\\[\\]'"]*\\s*===?\\s*(?:null|undefined|false)\\b`,
     `${subject}[\\w$.?\\[\\]'"]*\\s*!==?\\s*(?!null\\b|undefined\\b)\\S`
   ].join('|'));
+  // token !== process.env.INTERNAL_API_KEY: a value of the request against a secret of the environment
+  const secretCompared = (condSkel) => ENV_SECRET.test(condSkel);
   const credentialCompared = (condCode) => CREDENTIAL_REF.test(condCode) && /!==?|===?/.test(condCode) && !/===?\s*(?:null|undefined)\b/.test(condCode);
 
   const positive = new RegExp(subject);
@@ -256,7 +297,8 @@ export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = 
     while (/\s/.test(skel[k] || '')) k++;
     const braced = skel[k] === '{';
     const consEnd = braced ? balancedRange(skel, k)[1] + 1 : (() => { const r = skel.slice(k).search(/;|\n/); return r === -1 ? skel.length : k + r + 1; })();
-    const consequent = skel.slice(k, consEnd);
+    const consequent = surely(skel.slice(k, consEnd), codeText.slice(k, consEnd));
+    if (secretCompared(condSkel) && !options.stops && TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\bunauthori[sz]ed\b/i.test(codeText.slice(k, consEnd)))) return true;
     if (negative.test(condSkel) || credentialCompared(condCode)) {
       // if (!session) return 401 — the branch has to stop the handler, not just set a status
       if (options.stops ? options.stops.test(consequent) : TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\breturn\b/.test(consequent))) return true;
