@@ -1,0 +1,3081 @@
+[
+  {
+    "name": "typed tx callback",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  return db.$transaction(async (tx: Prisma.TransactionClient): Promise<void> => { await whoami(); await db.post.create({ data: { title: 'x' } }); });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "handler property",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  return run({ handler: async () => { await whoami(); await db.post.create({ data: { title: 'x' } }); } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "awaited IIFE",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  await (async () => { await whoami(); await db.post.create({ data: { title: 'x' } }); })();",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "function expression callback",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  return withErrors(async function () { await whoami(); await db.post.create({ data: { title: 'x' } }); });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "typed const run, called",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const run: () => Promise<void> = async () => { await whoami(); await db.post.create({ data: { title: 'x' } }); };",
+        "  await run();",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "function decl called before it",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  await run();",
+        "  async function run() { await whoami(); await db.post.create({ data: { title: 'x' } }); }",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "check first, map after",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  await whoami();",
+        "  await Promise.all(formData.getAll('x').map(async (x) => { await db.post.create({ data: { title: 'x' } }); }));",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "default param object",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  return wrap(async ({ a = {} } = {}) => { await whoami(); await db.post.create({ data: { title: 'x' } }); });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "then",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  return Promise.resolve().then(async () => { await whoami(); await db.post.create({ data: { title: 'x' } }); });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "function expr uncalled",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const f = async function () { await whoami(); };",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "typed const uncalled",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const f: () => Promise<void> = async () => { await whoami(); };",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nested uncalled",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const f = async () => { const g = async () => { await whoami(); }; await g(); };",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "called in else",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const f = async () => { await whoami(); };",
+        "  if (a) { b(); } else { await f(); }",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "name only in a property",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const f = async () => { await whoami(); };",
+        "  x.f();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "single param arrow in forEach",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  list.forEach(async x => { await whoami(); });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "multi-line if throw",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session?.user) {",
+        "    console.log('x');",
+        "    throw new Error('no');",
+        "  }",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "redirect helper",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "import { redirect } from 'next/navigation';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return redirect('/login');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "NextResponse.redirect ignored",
+    "want": "unprotected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return NextResponse.redirect('/login');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "?? throw via separate fn",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  const user = session?.user;",
+        "  if (!user) throw new Error('x');",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "destructured session",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const { userId } = await auth();",
+        "  if (!userId) throw new Error('x');",
+        "  return userId;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "supabase getUser",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { createClient } from './sb';",
+        "export async function h() {",
+        "  const supabase = await createClient();",
+        "  const { data: { user }, error } = await supabase.auth.getUser();",
+        "  if (error || !user) throw new Error('x');",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "null + if(!u) return",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  if (!u) return { error: 'x' };",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "null + if(!u?.id) throw",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  if (!u?.id) throw new Error('x');",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "null + if(u===null)",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  if (u === null) throw new Error('x');",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "null + if(u){log} only",
+    "want": "unprotected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  if (u) { console.log(u.id); }",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "null + mutation inside if(u)",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  const u = await h();",
+        "  if (u) {",
+        "    await db.post.create({ data: { t: 1 } });",
+        "  }",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ],
+    "known": true
+  },
+  {
+    "name": "null, non-null assert u!.id",
+    "want": "unprotected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  const id = u!.id;",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "let then assign",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  let u;",
+        "  u = await h();",
+        "  if (!u) throw new Error('x');",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ],
+    "known": true
+  },
+  {
+    "name": "inline if(!(await h()))",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  if (!(await h())) throw new Error('x');",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "bool helper isLoggedIn",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  if (!(await h())) throw new Error('x');",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  return !!session;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "Promise.all",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const [u, x] = await Promise.all([h(), other()]);",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "call after mutation",
+    "want": "unprotected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  await db.post.create({ data: { t: 1 } });",
+        "  await h();",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "try/catch returns error",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  try {",
+        "    await h();",
+        "  } catch {",
+        "    return { error: 'x' };",
+        "  }",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "whole body in try, catch logs",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  try {",
+        "    await h();",
+        "    await db.post.create({ data: { t: 1 } });",
+        "  } catch (e) {",
+        "    console.error(e);",
+        "  }",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ],
+    "known": true
+  },
+  {
+    "name": "env bypass in helper",
+    "want": "unprotected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  if (process.env.SKIP) return { id: 1 };",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('x');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "namespace import",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as U from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await U.h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "class/obj export",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { svc } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await svc.h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export const svc = { async h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('x');",
+        "} };",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ],
+    "known": true
+  },
+  {
+    "name": "default import",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import h from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export default async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "aliased import",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h as me } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await me();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "tsconfig other alias",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '#lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ],
+    "known": true
+  },
+  {
+    "name": "type import clash",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import type { X } from '../lib/u';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "mixed inline type import",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { type X, h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "multi-line import",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import {",
+        "  x,",
+        "  h,",
+        "} from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const u = await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "comment mentions helper",
+    "want": "unprotected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  // await h();",
+        "  await db.post.create({ data: { t: String(formData.get('t')) } });",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "wrapper withUser(cb)",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export const addPost = h(async (f) => {",
+        "  await db.post.create({ data: { t: 1 } });",
+        "});",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export function h(fn) {",
+        "  return async (...args) => {",
+        "    const session = await auth();",
+        "    if (!session) throw new Error('x');",
+        "    return fn(...args);",
+        "  };",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "route: helper throws",
+    "want": "protected",
+    "files": {
+      "app/api/x/route.ts": [
+        "import { h } from '@/lib/u';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const u = await h();",
+        "  await db.x.create({ data: {} });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/x protected"
+    ]
+  },
+  {
+    "name": "route: instanceof",
+    "want": "protected",
+    "files": {
+      "app/api/x/route.ts": [
+        "import { h } from '@/lib/u';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const r = await h();",
+        "  if (r instanceof NextResponse) return r;",
+        "  await db.x.create({ data: {} });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return NextResponse.json({ e: 1 }, { status: 401 });",
+        "  return session;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/x protected"
+    ]
+  },
+  {
+    "name": "route: {error}",
+    "want": "protected",
+    "files": {
+      "app/api/x/route.ts": [
+        "import { h } from '@/lib/u';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const { user, error } = await h();",
+        "  if (error) return error;",
+        "  await db.x.create({ data: {} });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return { error: NextResponse.json({ e: 1 }, { status: 401 }) };",
+        "  return { user: session.user };",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/x protected"
+    ]
+  },
+  {
+    "name": "route: null, 401",
+    "want": "protected",
+    "files": {
+      "app/api/x/route.ts": [
+        "import { h } from '@/lib/u';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const u = await h();",
+        "  if (!u) return new Response('', { status: 401 });",
+        "  await db.x.create({ data: {} });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/x protected"
+    ]
+  },
+  {
+    "name": "safe",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "safe const+reject nullable",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  const m = await user.whoami();",
+        "  if (!m) throw new Error('no');",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  return s?.user ?? null;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "safe destructure",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  const { id } = await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "safe default+ns",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import def, * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "safe user.default()",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.default();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export default async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "safe barrel",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/index';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/index.ts": [
+        "export * from './user';",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "nullable ignored",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  return s?.user ?? null;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nullable const ignored",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  const m = await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  return s?.user ?? null;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "in branch",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  if (formData.get('x')) { await user.whoami(); }",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "short circuit",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  formData.get('x') && await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "optional ternary",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  const m = formData.get('x') ? await user.whoami() : null;",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "catch null",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami().catch(() => null);",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "try swallow",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  try { await user.whoami(); } catch (e) { console.error(e); }",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "not awaited",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  const p = user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "after write",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "type-only",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import type * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "other object",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await other.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "named obj, not ns",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { user } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "default obj",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "deep member",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await x.user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "missing export",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.nope();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "inner fn only",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  const f = async () => { await user.whoami(); };",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "shadow param (ns)",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(user) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "shadow const (ns)",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  const user = { whoami: async () => {} };",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "shadow param (named, existing)",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { whoami } from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(whoami) {",
+        "  await whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "commented import",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "// import * as user from '../lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "alias # + ns (needs both)",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import * as user from '#lib/user';",
+        "import { db } from '../lib/db';",
+        "",
+        "export async function addPost(formData) {",
+        "  await user.whoami();",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function whoami() {",
+        "  const s = await auth();",
+        "  if (!s) throw new Error('Unauthorized');",
+        "  return s.user;",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"},\"imports\":{\"#lib/*\":\"./lib/*.ts\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "secret helper: result inverted",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  if (look(req)) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export function look(req) { return safeCompare(req.headers.get('x'), process.env.API_SECRET); }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "secret helper: && option",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  if (!look(req) && strict) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export function look(req) { return safeCompare(req.headers.get('x'), process.env.API_SECRET); }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "secret helper: open when unset",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  if (!look(req)) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export function look(req) { if (!process.env.API_SECRET) return true;",
+        " return safeCompare(req.headers.get('x'), process.env.API_SECRET); }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "env comparison is not of the request",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  if (!look()) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export function look() { return process.env.API_KEY === undefined; }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "only logs refusal",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  if (!look(req)) { console.log('bad'); }",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export function look(req) { return safeCompare(req.headers.get('x'), process.env.API_SECRET); }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "secret compared, open when unset",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  const s = process.env.CRON_SECRET;",
+        " if (s && req.headers.get('authorization') !== `Bearer ${s}`) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export const look = 1;"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "header equals public value",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  if (req.headers.get('x-app') !== process.env.APP_NAME) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export const look = 1;"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "cookie looked up, result ignored",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  await look(req);",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export async function look(req) { const t = req.cookies.get('sid'); const s = await redis.get(t); log(s); }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "preference cookie looked up",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  const s = await look(req);",
+        " if (s) console.log(1);",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export async function look(req) { const t = req.cookies.get('sid'); const s = await redis.get(t); return s; }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "dispatch before check",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{}"
+      ],
+      "pages/api/a.ts": [
+        "const h = async (req, res) => { await db.post.create({ data: {} }); const s = await getServerSession(req, res); if (!s) return res.status(401).end(); res.end(); };",
+        "export default async function handler(req, res) {",
+        " if (req.method === 'POST') return h(req, res);",
+        " return res.status(405).end();",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/a unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "dispatch to open wrapper",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{}"
+      ],
+      "pages/api/a.ts": [
+        "const wrap = (f) => async (req, res) => { try { await f(req, res); } catch (e) { res.status(401).end(); } };",
+        "const h = wrap(async (req, res) => { await db.post.create({ data: {} }); res.end(); });",
+        "export default async function handler(req, res) {",
+        " if (req.method === 'POST') return h(req, res);",
+        " return res.status(405).end();",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/a unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "refusal key unused",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  const { user, error } = await look(req);",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export async function look(req) { const s = await auth(); if (!s) return { error: 'x', status: 401 }; return { user: s }; }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "error refused only sometimes",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  const r = await look(req);",
+        " if (r.error && strict) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export async function look(req) { const s = await auth(); if (!s) return { error: 'x', status: 401 }; return { user: s }; }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "early ok for a header",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  const r = await look(req);",
+        " if (r.error) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export async function look(req) { if (req.headers.get('x-int')) return { ok: true };",
+        " const s = await auth(); if (!s) return { error: 'x', status: 401 }; return { user: s }; }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "inner wrapper around another handler",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export const POST = look(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "const safe = (h) => async (req) => { const s = await auth(); if (!s) return new Response('x', { status: 401 }); return h(req); };",
+        "export const look = (h) => async (req) => { const extra = safe(async () => {}); extra(req); return h(req); };"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "closure run beside the guard",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export const POST = look(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "const safe = (h) => async (req) => { const s = await auth(); if (!s) return new Response('x', { status: 401 }); return h(req); };",
+        "export const look = (h) => { register(safe(async (r) => log(r)), async (req) => h(req)); return async (req) => h(req); };"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "secret helper",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  if (!look(req)) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export function look(req) { return safeCompare(req.headers.get('x'), process.env.API_SECRET); }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "inline bearer, secret may be unset",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export const look = 1;"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "error key",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { look } from '@/lib/look';",
+        "export async function POST(req) {",
+        "  const r = await look(req);",
+        " if (r.error) return new Response('x', { status: 401 });",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/look.ts": [
+        "import { auth } from './auth';",
+        "export async function look(req) { const s = await auth(); if (!s) return { error: 'x', status: 401 }; return { user: s }; }"
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "rate limit only (imported)",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { gate } from '../lib/gate';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  await gate(formData);",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/gate.ts": [
+        "import { auth } from './auth';",
+        "export async function gate(req) {",
+        "  const session = await auth();",
+        "  if (!session?.user) {",
+        "    const { success } = await limiter.limit('x');",
+        "    if (!success) {",
+        "      throw new Error('Too many requests');",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rate limit only (inline)",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { auth } from '../lib/auth';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const session = await auth();",
+        "  if (!session?.user) {",
+        "    const { success } = await limiter.limit('x');",
+        "    if (!success) {",
+        "      throw new Error('Too many requests');",
+        "    }",
+        "  }",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/gate.ts": [
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "log or throw, always rejects",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { gate } from '../lib/gate';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  await gate(formData);",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/gate.ts": [
+        "import { auth } from './auth';",
+        "export async function gate(req) {",
+        "  const session = await auth();",
+        "  if (!session?.user) {",
+        "    const { success } = await limiter.limit('x');",
+        "    if (!success) {",
+        "      throw new Error('Too many requests');",
+        "    }",
+        "    throw new Error('Unauthorized');",
+        "  }",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "service access token, not the caller",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { gate } from '../lib/gate';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(formData) {",
+        "  const { accessToken } = await gate('x');",
+        "  if (!accessToken) return { ok: false };",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/gate.ts": [
+        "export async function gate(x) {",
+        "  const tokens = await getTokens({ x });",
+        "  const client = await getClient({ accessToken: tokens.accessToken });",
+        "  const accessToken = getAccessTokenFromClient(client);",
+        "  return { client, accessToken, tokens };",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  }
+]

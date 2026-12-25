@@ -1,0 +1,1155 @@
+[
+  {
+    "name": "swallowed check",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    try { await requireUser(); } catch (e) { console.log(e); }",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "handler again in catch",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    try { await requireUser(); return await handler(req); } catch (e) { return handler(req); }",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "GET passes",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    if (req.method === 'GET') return handler(req);",
+        "const session = await auth();",
+        "if (!session) return new Response('Unauthorized', { status: 401 });",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "public condition &&",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const session = await auth();",
+        " if (!session && !isPublic(req)) return new Response('x', { status: 401 });",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "opts.required &&",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const session = await auth();",
+        " if (!session && opts.required) return new Response('x', { status: 401 });",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "opts.required if",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    if (opts.required) { const session = await auth();",
+        " if (!session) return new Response('Unauthorized', { status: 401 }); }",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "not awaited",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    requireUser();",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "both branches",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const session = await auth();",
+        " return session ? handler(req, session) : handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "rate limit",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const session = await auth();",
+        " if (!session) { const { success } = await limit(req); if (!success) return new Response('x', { status: 429 }); }",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "inner never called",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const check = async () => { const session = await auth();",
+        " if (!session) return new Response('Unauthorized', { status: 401 }); };",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "inner result ignored",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const check = async () => { const session = await auth();",
+        " if (!session) return new Response('Unauthorized', { status: 401 }); };",
+        " await check();",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "response ignored",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    await deny(req);",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        "async function deny(req) { const session = await auth();",
+        " if (!session) return new Response('Unauthorized', { status: 401 }); return null; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "session logged",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const session = await auth();",
+        " if (!session) console.warn('anonymous');",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "finally",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    try { const session = await auth();",
+        " if (!session) throw new Error('x'); } finally { return handler(req); }",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "check after",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const p = handler(req);",
+        " await requireUser();",
+        " return p;",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in Promise.all",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const [res] = await Promise.all([handler(req), requireUser()]);",
+        " return res;",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "list callback",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    opts.roles?.forEach(async () => { await requireUser(); });",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "other handler guarded",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, other) {",
+        "  const safe = async (req) => { await requireUser(); return other(req); };",
+        "  return async (req) => { if (req.x) return safe(req); return handler(req); };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "user by body id",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const user = await getUser(await req.json());",
+        " if (!user) return new Response('x', { status: 404 });",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "wrapper returns handler",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler) { registry.push(async () => { await requireUser(); });",
+        " return handler; }",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "dev bypass",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    if (process.env.NODE_ENV === 'development') return handler(req);",
+        " await requireUser();",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "switch",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    switch (opts.mode) { case 'strict': await requireUser(); break; default: break; }",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "client: next first",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { client } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const addPost = client.schema(s).action(async ({ parsedInput }) => {",
+        "  await db.post.create({ data: parsedInput });",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "import { createSafeActionClient } from 'next-safe-action';",
+        "export const client = createSafeActionClient().use(async ({ next, metadata }) => {",
+        "  const r = await next();",
+        " await requireUser();",
+        " return r;",
+        "});",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "client: metadata.public",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { client } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const addPost = client.schema(s).action(async ({ parsedInput }) => {",
+        "  await db.post.create({ data: parsedInput });",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "import { createSafeActionClient } from 'next-safe-action';",
+        "export const client = createSafeActionClient().use(async ({ next, metadata }) => {",
+        "  if (metadata.public) return next();",
+        " await requireUser();",
+        " return next();",
+        "});",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unknown",
+      "AUTH-004 HIGH LOW"
+    ]
+  },
+  {
+    "name": "client: swallowed",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { client } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const addPost = client.schema(s).action(async ({ parsedInput }) => {",
+        "  await db.post.create({ data: parsedInput });",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "import { createSafeActionClient } from 'next-safe-action';",
+        "export const client = createSafeActionClient().use(async ({ next, metadata }) => {",
+        "  try { await requireUser(); } catch {}",
+        " return next();",
+        "});",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "client: guarded sibling",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { open } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const addPost = open.schema(s).action(async ({ parsedInput }) => {",
+        "  await db.post.create({ data: parsedInput });",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "import { createSafeActionClient } from 'next-safe-action';",
+        "const base = createSafeActionClient();",
+        "export const safe = base.use(async ({ next }) => { await requireUser(); return next(); });",
+        "export const open = base.use(async ({ next }) => next());",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "ternary",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const session = await auth();",
+        " return session ? handler(req, session) : new Response('Unauthorized', { status: 401 });",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "helper",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const user = await requireUser();",
+        " return handler(req, user);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "helper in try",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    try { await requireUser(); } catch (e) { return new Response('Unauthorized', { status: 401 }); }",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "deny passed on",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const denied = await deny(req);",
+        " if (denied) return denied;",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        "async function deny(req) { const session = await auth();",
+        " if (!session) return new Response('Unauthorized', { status: 401 }); return null; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "apply",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const session = await auth();",
+        " if (!session) return new Response('Unauthorized', { status: 401 });",
+        " return handler.apply(null, [req, ctx]);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "bind/spread",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export const withTeam = (handler) => async (...args) => {",
+        " await requireUser();",
+        " return handler(...args);",
+        "};",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "function expr",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export const withTeam = function (handler) {",
+        " return async function (req) {",
+        " await requireUser();",
+        " return handler(req);",
+        " };",
+        "};",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "redirect",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { withTeam } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const POST = withTeam(async (req) => {",
+        "  await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "export function withTeam(handler, opts = {}) {",
+        "  return async (req, ctx) => {",
+        "    const session = await auth();",
+        " if (!session) redirect('/login');",
+        " return handler(req);",
+        "  };",
+        "}",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "client",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { client } from '@/lib/wrap';",
+        "import { db } from '@/lib/db';",
+        "export const addPost = client.schema(s).action(async ({ parsedInput }) => {",
+        "  await db.post.create({ data: parsedInput });",
+        "});",
+        ""
+      ],
+      "lib/wrap.ts": [
+        "import { auth } from './auth';",
+        "import { createSafeActionClient } from 'next-safe-action';",
+        "export const client = createSafeActionClient().use(async ({ next, metadata }) => {",
+        "  const user = await requireUser();",
+        " return next({ ctx: { user } });",
+        "});",
+        "async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  }
+]

@@ -1,7 +1,7 @@
 {
   "name": "authwarden-cli",
-  "version": "1.18.1",
-  "description": "Zero-dependency static scanner for missing authorization in web API routes (Next.js, Express, Fastify, FastAPI, Flask, ASP.NET Core, Spring), with secret, dependency and MCP config checks.",
+  "version": "1.19.0",
+  "description": "Zero-dependency static scanner for missing authorization in web API routes (Next.js, Express, Fastify, FastAPI, Flask, Django, ASP.NET Core, Spring), with secret, dependency and MCP config checks.",
   "main": "src/index.js",
   "exports": "./src/index.js",
   "files": [
@@ -31,6 +31,7 @@
     "scan": "node bin/authwarden.js scan .",
     "test": "node --test test/*.test.js",
     "bench": "node scripts/benchmark.mjs",
+    "shapes": "node scripts/shapes.mjs",
     "update-cve-db": "node scripts/update-cve-db.mjs",
     "demo": "node scripts/render-demo.mjs"
   },
@@ -54,6 +55,7 @@
     "devsecops",
     "express",
     "flask",
+    "django",
     "spring",
     "aspnet-core",
     "route-inventory",

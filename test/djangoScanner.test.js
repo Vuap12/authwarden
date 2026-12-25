@@ -999,3 +999,44 @@ test('DRF: last permission_classes wins, project permission classes and override
   assert.equal(route(r, '/check-override/', 'POST')?.auth, 'unknown');
   assert.equal(route(r, '/kwargs/', 'POST')?.auth, 'unknown');
 });
+
+test('Django: a message or a log line before the redirect does not undo the check', async () => {
+  const views = {
+    message: ["messages.error(request, 'Please log in')", "return redirect('login')"],
+    message_lines: ['messages.add_message(', '    request, messages.ERROR,', "    _('Please log in')", ')', "return redirect('login')"],
+    log: ["logger.warning('anonymous: %s', request.path)", 'raise PermissionDenied'],
+    data: ["data = {'error': 'login required'}", '', 'return JsonResponse(data, status=401)'],
+    next_url: ["request.session['next'] = request.get_full_path()", "url = '{}?next={}'.format(reverse('login'), quote(request.path))", 'return redirect(url)'],
+    write_first: ["messages.error(request, 'x')", 'Post.objects.create(title=1)', "return redirect('login')"],
+    helper_first: ['publish_post(request)', "return redirect('login')"],
+    helper_in_message: ['messages.error(request, publish_post(request))', "return redirect('login')"],
+    sometimes: ["messages.error(request, 'x')", 'if settings.STRICT:', "    return redirect('login')"],
+    message_only: ["messages.error(request, 'x')"],
+    data_out: ["messages.error(request, 'x')", 'return JsonResponse(private_items())'],
+    same_line: ["messages.error(request, 'x'); return JsonResponse(private_items())", "return redirect('login')"]
+  };
+  const names = Object.keys(views);
+  const r = await scan({
+    'app/views.py': names.map(n => L(
+      `def ${n}(request):`,
+      '    if not request.user.is_authenticated:',
+      ...views[n].map(l => (l ? `        ${l}` : '')),
+      '    Post.objects.create(title=request.POST)',
+      '    return JsonResponse({})',
+      ''
+    )).join('\n'),
+    'app/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      ...names.map(n => `    path('${n}/', views.${n}),`),
+      ']'
+    )
+  });
+  for (const n of ['message', 'message_lines', 'log', 'data', 'next_url']) {
+    assert.equal(route(r, `/${n}/`)?.auth, 'protected', n);
+  }
+  for (const n of ['write_first', 'helper_first', 'helper_in_message', 'sometimes', 'message_only', 'data_out', 'same_line']) {
+    assert.equal(route(r, `/${n}/`)?.auth, 'unprotected', n);
+  }
+});

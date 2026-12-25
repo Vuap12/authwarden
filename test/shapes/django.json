@@ -1,0 +1,3842 @@
+[
+  {
+    "name": "base class AllowAny, settings IsAuthenticated",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class PublicBase(APIView):",
+        "    permission_classes = [AllowAny]",
+        "",
+        "class V(PublicBase):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ],
+      "project/settings.py": [
+        "REST_FRAMEWORK = {",
+        "    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "base class empty list, settings IsAuthenticated",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class PublicBase(APIView):",
+        "    permission_classes = []",
+        "",
+        "class V(PublicBase):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ],
+      "project/settings.py": [
+        "REST_FRAMEWORK = {",
+        "    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "get_permissions returns AllowAny for POST",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(generics.ListCreateAPIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def get_permissions(self):",
+        "        if self.request.method == 'POST':",
+        "            return [AllowAny()]",
+        "        return super().get_permissions()",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "@permission_classes above @api_view (not applied)",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "@permission_classes([IsAuthenticated])",
+        "@api_view(['POST'])",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "LoginRequiredMiddleware, DRF AllowAny",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [AllowAny]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ],
+      "project/settings.py": [
+        "MIDDLEWARE = [",
+        "  'django.contrib.auth.middleware.LoginRequiredMiddleware',",
+        "]",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "LoginRequiredMiddleware, class login_not_required",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "@method_decorator(login_not_required, name='dispatch')",
+        "class V(View):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ],
+      "project/settings.py": [
+        "MIDDLEWARE = [",
+        "  'django.contrib.auth.middleware.LoginRequiredMiddleware',",
+        "]",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "LoginRequiredMiddleware, view not found",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.missing),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "x = 1",
+        ""
+      ],
+      "project/settings.py": [
+        "MIDDLEWARE = [",
+        "  'django.contrib.auth.middleware.LoginRequiredMiddleware',",
+        "]",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unknown"
+    ]
+  },
+  {
+    "name": "if not request.user.is_authenticated and flag",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated and settings.STRICT:",
+        "        return redirect('login')",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "if not form.valid or is_authenticated (positive)",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if request.user.is_authenticated and not request.GET:",
+        "        return redirect('home')",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "write before the check",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    Post.objects.create(title=request.POST[\"t\"])",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "check nested in other branch",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if request.method == 'GET':",
+        "        if not request.user.is_authenticated:",
+        "            return redirect('login')",
+        "    Post.objects.create(title=1)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "not authenticated only renders JsonResponse 200 data",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        return JsonResponse({'items': public_items()})",
+        "    return JsonResponse({'items': mine()})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "test_func returns True",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(UserPassesTestMixin, View):",
+        "    def test_func(self):",
+        "        return True",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "user_passes_test lambda or True",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "@user_passes_test(lambda u: not u.is_authenticated)",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "method_decorator only on get",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "@method_decorator(login_required, name='get')",
+        "class V(View):",
+        "    def get(self, request):",
+        "        pass",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "GET /things/ protected",
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "IsAuthenticated | AllowAny",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated | AllowAny]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nested local permission_classes",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    def post(self, request):",
+        "        permission_classes = [IsAuthenticated]",
+        "        pass",
+        ""
+      ],
+      "project/settings.py": [
+        "REST_FRAMEWORK = {",
+        "    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.AllowAny'],",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "function rebinding: decorated old def, open new def",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "@login_required",
+        "def v(request):",
+        "    pass",
+        "",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "IsAuthenticated",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "IsAuthenticated in base",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class B(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "class V(B):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "tuple with IsAdminUser",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = (IsAdminUser,)",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "raise PermissionDenied",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_staff:",
+        "        raise PermissionDenied",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "LoginRequiredMixin CreateView",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(LoginRequiredMixin, CreateView):",
+        "    model = Post",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "@login_required above @require_POST",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from django.views.decorators.http import require_POST",
+        "@login_required",
+        "@require_POST",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "settings default",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ],
+      "project/settings.py": [
+        "REST_FRAMEWORK = {",
+        "    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "urlconf user_passes_test(lambda u: True)(view)",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', user_passes_test(lambda u: True)(views.v)),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "project-own login_required that does nothing, in urlconf",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.login_required(views.v)),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def login_required(f):",
+        "    return f",
+        "",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unknown"
+    ]
+  },
+  {
+    "name": "project-own login_required that does nothing, decorator",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def login_required(f):",
+        "    return f",
+        "",
+        "@login_required",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unknown"
+    ]
+  },
+  {
+    "name": "redirect somewhere after the write in dispatch",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(View):",
+        "    def dispatch(self, request, *a, **k):",
+        "        Log.objects.create(x=1)",
+        "        if not request.user.is_authenticated:",
+        "            return redirect('login')",
+        "        return super().dispatch(request, *a, **k)",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "branch writes before it rejects",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        Post.objects.create(title=1)",
+        "        return redirect('login')",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "branch rejects only in a nested if",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        if settings.STRICT:",
+        "            return redirect('login')",
+        "    Post.objects.create(title=1)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "branch: nested if rejects, else falls through",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        if request.method == 'GET':",
+        "            raise PermissionDenied",
+        "    Post.objects.create(title=1)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "write via helper instance.save before check",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    form.save()",
+        "    if not request.user.is_authenticated:",
+        "        raise PermissionDenied",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "early return inside if before check",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if request.GET.get('p'): return JsonResponse(secret())",
+        "    if not request.user.is_authenticated:",
+        "        raise PermissionDenied",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "check inside try that swallows PermissionDenied",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    try:",
+        "        if not request.user.is_authenticated:",
+        "            raise PermissionDenied",
+        "    except Exception:",
+        "        pass",
+        "    Post.objects.create(title=1)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "get_permissions in base from mixin",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class OpenMixin:",
+        "    def get_permissions(self):",
+        "        return [AllowAny()]",
+        "",
+        "class V(OpenMixin, APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "as_view(permission_classes=[AllowAny])",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view(permission_classes=[AllowAny])),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "check_permissions overridden to pass",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def check_permissions(self, request):",
+        "        pass",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "permission_classes reassigned later in class",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    permission_classes = [AllowAny]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "permission_classes overridden after class",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        pass",
+        "",
+        "V.permission_classes = [AllowAny]",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "project own IsAuthenticated that returns True",
+    "want": "not protected",
+    "files": {
+      "app/perms.py": [
+        "from rest_framework.permissions import BasePermission",
+        "class IsAuthenticated(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return True",
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from .perms import IsAuthenticated",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "same name imported from other module: DRF IsAuthenticatedOrReadOnly GET",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from rest_framework.permissions import IsAuthenticatedOrReadOnly",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticatedOrReadOnly]",
+        "    def get(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "GET /things/ unknown"
+    ]
+  },
+  {
+    "name": "mixin after view base (dispatch never runs)",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(CreateView, LoginRequiredMixin):",
+        "    model = Post",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "LoginRequiredMiddleware, base class login_not_required",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "@method_decorator(login_not_required, name='dispatch')",
+        "class B(View):",
+        "    pass",
+        "",
+        "class V(B):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ],
+      "project/settings.py": [
+        "MIDDLEWARE = [",
+        "  'django.contrib.auth.middleware.LoginRequiredMiddleware',",
+        "]",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "LoginRequiredMiddleware commented out",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    pass",
+        ""
+      ],
+      "project/settings.py": [
+        "MIDDLEWARE = [",
+        "  # 'django.contrib.auth.middleware.LoginRequiredMiddleware',",
+        "]",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "handle_no_permission lets through",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def handle_no_permission(self):",
+        "        return self.post(self.request)",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "abstract project LoginRequired base",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class Private(LoginRequiredMixin, View):",
+        "    pass",
+        "",
+        "class V(Private):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "401 JsonResponse first",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        return JsonResponse({'detail': 'no'}, status=401)",
+        "    Post.objects.create(title=1)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "method guard first, then auth check",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if request.method != 'POST':",
+        "        return HttpResponseNotAllowed([\"POST\"])",
+        "    if not request.user.is_authenticated:",
+        "        raise PermissionDenied",
+        "    Post.objects.create(title=1)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ],
+    "known": true
+  },
+  {
+    "name": "messages.add_message in reject branch / set add before",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    seen = set()",
+        "    seen.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        raise PermissionDenied",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ],
+    "known": true
+  },
+  {
+    "name": "redirect_to_login",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from django.contrib.auth.views import redirect_to_login",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        return redirect_to_login(request.path)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ],
+    "known": true
+  },
+  {
+    "name": "HttpResponse status 403 + is_active and",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated or not request.user.is_active:",
+        "        return HttpResponse(status=403)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ],
+    "known": true
+  },
+  {
+    "name": "LoginRequiredMiddleware plain view",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    pass",
+        ""
+      ],
+      "project/settings.py": [
+        "MIDDLEWARE = [",
+        "  'django.contrib.auth.middleware.LoginRequiredMiddleware',",
+        "]",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "IsAuthenticated & custom",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated, IsOwner]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "method_decorator on dispatch in class",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(View):",
+        "    @method_decorator(login_required)",
+        "    def dispatch(self, *a, **k):",
+        "        return super().dispatch(*a, **k)",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "local login_required on dispatch via method_decorator",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def login_required(f):",
+        "    return f",
+        "",
+        "class V(View):",
+        "    @method_decorator(login_required)",
+        "    def dispatch(self, *a, **k):",
+        "        return super().dispatch(*a, **k)",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "local login_required on post via method_decorator",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def login_required(f):",
+        "    return f",
+        "",
+        "class V(View):",
+        "    @method_decorator(login_required)",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "local login_required, method_decorator name=dispatch on class",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def login_required(f):",
+        "    return f",
+        "",
+        "@method_decorator(login_required, name='dispatch')",
+        "class V(View):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "user_passes_test open lambda on dispatch",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(View):",
+        "    @method_decorator(user_passes_test(lambda u: True))",
+        "    def dispatch(self, *a, **k):",
+        "        return super().dispatch(*a, **k)",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "method_decorator(login_required, name=get) only",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "@method_decorator(login_required, name='get')",
+        "class V(View):",
+        "    def get(self, request):",
+        "        pass",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "GET /things/ protected",
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "urlconf: user_passes_test not authenticated",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', user_passes_test(lambda u: not u.is_authenticated)(views.v)),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "urlconf: as_view(permission_classes=[])",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view(permission_classes=[])),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "permission_classes reassigned under if in class",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    if settings.DEBUG:",
+        "        permission_classes = [AllowAny]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "permission_classes += / list concat",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated] if settings.STRICT else []",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "local IsAuthenticated beside api_view",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class IsAuthenticated:",
+        "    def has_permission(self, r, v):",
+        "        return True",
+        "",
+        "@api_view([\"POST\"])",
+        "@permission_classes([IsAuthenticated])",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "settings default points to a project IsAuthenticated",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ],
+      "project/settings.py": [
+        "REST_FRAMEWORK = {",
+        "    'DEFAULT_PERMISSION_CLASSES': ['core.permissions.IsAuthenticated'],",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "conditional expression reject",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login') if settings.STRICT else HttpResponse(secret())",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "early return in a for before check",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    for t in tags:",
+        "        return HttpResponse(secret())",
+        "    if not request.user.is_authenticated:",
+        "        raise PermissionDenied",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "yield / with atomic write before check",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    with transaction.atomic():",
+        "        Post.objects.create(x=1)",
+        "    if not request.user.is_authenticated:",
+        "        raise PermissionDenied",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "nested def holds the check, never called",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    def inner():",
+        "        if not request.user.is_authenticated:",
+        "            raise PermissionDenied",
+        "    Post.objects.create(x=1)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "redirect to a public page after nested harmless",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        pass",
+        "        redirect('login')",
+        "    return HttpResponse(secret())",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "mixin project own LoginRequiredMixin that does nothing",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class LoginRequiredMixin:",
+        "    pass",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "project decorator on function",
+    "want": "unknown",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def authorize(f):",
+        "    return f",
+        "",
+        "@authorize",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unknown"
+    ]
+  },
+  {
+    "name": "project decorator factory",
+    "want": "unknown",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def authorize(f):",
+        "    return f",
+        "",
+        "@authorize('admin')",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unknown"
+    ]
+  },
+  {
+    "name": "project decorator between harmless ones",
+    "want": "unknown",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def authorize(f):",
+        "    return f",
+        "",
+        "@csrf_exempt",
+        "@authorize",
+        "@require_POST",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "project decorator via method_decorator on dispatch",
+    "want": "unknown",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def authorize(f):",
+        "    return f",
+        "",
+        "class V(View):",
+        "    @method_decorator(authorize)",
+        "    def dispatch(self, *a, **k):",
+        "        return super().dispatch(*a, **k)",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "project mixin with test_func",
+    "want": "unknown",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class Guard:",
+        "    def dispatch(self, request, *a, **k):",
+        "        check(request)",
+        "        return super().dispatch(request, *a, **k)",
+        "",
+        "class V(Guard, View):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "mixin imported from a package",
+    "want": "unknown",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from braces.views import StaffuserRequiredMixin",
+        "class V(StaffuserRequiredMixin, View):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "dispatcher that calls a guarded function",
+    "want": "unknown",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def authorize(f):",
+        "    return f",
+        "",
+        "@authorize",
+        "def create(request):",
+        "    Post.objects.create(x=1)",
+        "",
+        "@csrf_exempt",
+        "def v(request):",
+        "    if request.method == 'POST':",
+        "        return create(request)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ],
+    "known": true
+  },
+  {
+    "name": "plain view",
+    "want": "unprotected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "csrf_exempt + require_http_methods",
+    "want": "unprotected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from django.views.decorators.csrf import csrf_exempt",
+        "from django.views.decorators.http import require_http_methods",
+        "@csrf_exempt",
+        "@require_http_methods([\"POST\"])",
+        "def v(request):",
+        "    Post.objects.create(x=1)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "transaction.atomic only",
+    "want": "unprotected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from django.db import transaction",
+        "@transaction.atomic",
+        "def v(request):",
+        "    Post.objects.create(x=1)",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "method_decorator(csrf_exempt, name=dispatch)",
+    "want": "unprotected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from django.views.decorators.csrf import csrf_exempt",
+        "@method_decorator(csrf_exempt, name='dispatch')",
+        "class V(View):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "method_decorator(csrf_exempt) on dispatch",
+    "want": "unprotected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from django.views.decorators.csrf import csrf_exempt",
+        "class V(View):",
+        "    @method_decorator(csrf_exempt)",
+        "    def dispatch(self, *a, **k):",
+        "        return super().dispatch(*a, **k)",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "two decorated defs in a row: second plain",
+    "want": "unprotected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "@login_required",
+        "def a(request): pass",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "messages.error then redirect",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        messages.error(request, 'Please log in')",
+        "        return redirect('login')",
+        "    Post.objects.create(x=1)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "logger then PermissionDenied",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        logger.warning('anon')",
+        "        raise PermissionDenied",
+        "    Post.objects.create(x=1)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "response variable then return 401",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        data = {'error': 'login'}",
+        "        return JsonResponse(data, status=401)",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "Http404 before check",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request, pk):",
+        "    if not Post.objects.filter(pk=pk).exists():",
+        "        raise Http404",
+        "    if not request.user.is_authenticated:",
+        "        raise PermissionDenied",
+        "    return HttpResponse()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected",
+      "AUTH-003 HIGH LOW"
+    ],
+    "known": true
+  },
+  {
+    "name": "@login_required + project decorator",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def authorize(f):",
+        "    return f",
+        "",
+        "@login_required",
+        "@authorize",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "project decorator above @login_required",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def authorize(f):",
+        "    return f",
+        "",
+        "@authorize",
+        "@login_required",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "LoginRequiredMixin after project mixin",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class Extra:",
+        "    def helper(self): pass",
+        "",
+        "class V(Extra, LoginRequiredMixin, View):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ],
+    "known": true
+  },
+  {
+    "name": "permissions.IsAuthenticated",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "from rest_framework import permissions",
+        "class V(APIView):",
+        "    permission_classes = [permissions.IsAuthenticated]",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "@api_view body check",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "@api_view([\"POST\"])",
+        "def v(request):",
+        "    if not request.user.is_authenticated:",
+        "        return Response(status=401)",
+        "    Post.objects.create(x=1)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "urlconf login_required(V.as_view())",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', login_required(views.V.as_view())),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(View):",
+        "    def post(self, request):",
+        "        pass",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "urlconf permission_required factory",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', permission_required('a.b')(views.v)),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def v(request):",
+        "    pass",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  }
+]

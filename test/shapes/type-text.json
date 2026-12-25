@@ -1,0 +1,1028 @@
+[
+  {
+    "name": "decode, no cast",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = jwt.decode(formData.get('token') as string);",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "decode as any",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = jwt.decode(formData.get('token') as string) as any;",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "decode as Claims",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = jwt.decode(formData.get('token') as string) as Claims;",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "decode as { userId: string }",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = jwt.decode(formData.get('token') as string) as { userId: string };",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "JSON.parse as { userId: string }",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = JSON.parse(formData.get('data') as string) as { userId: string };",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "JSON.parse as { userId: string; role: string }",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = JSON.parse(formData.get('data') as string) as { userId: string; role: string };",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "multi-line cast",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = JSON.parse(formData.get('data') as string) as {",
+        "    userId: string;",
+        "  };",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "as unknown as {..}",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = JSON.parse(formData.get('data') as string) as unknown as { userId: string };",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "satisfies",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = JSON.parse(formData.get('data') as string) satisfies { userId: string };",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "annotation on the destructuring",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId }: { userId: string } = JSON.parse(formData.get('data') as string);",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "object kept, inline cast",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const data = JSON.parse(formData.get('data') as string) as { userId: string };",
+        "  await db.post.delete({ where: { id, authorId: data.userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "object kept, annotation",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const data: { userId: string } = JSON.parse(formData.get('data') as string);",
+        "  await db.post.delete({ where: { id, authorId: data.userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "(cast).userId",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const userId = (JSON.parse(formData.get('data') as string) as { userId: string }).userId;",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "angle cast",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = <{ userId: string }>JSON.parse(formData.get('data') as string);",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "generic call",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = parse<{ userId: string }>(formData.get('data'));",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "renamed",
+    "want": "AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId: owner } = JSON.parse(formData.get('data') as string) as { userId: string };",
+        "  await db.post.delete({ where: { id, authorId: owner } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "session user",
+    "want": "no AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const userId = session.user.id;",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "session with cast",
+    "want": "no AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { id: userId } = session.user as { id: string };",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "session with cast 2",
+    "want": "no AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = session as { userId: string };",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "await auth() cast",
+    "want": "no AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = (await auth()) as { userId: string };",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "cast but compared",
+    "want": "no AUTH-003",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = JSON.parse(formData.get('data') as string) as { userId: string };",
+        "  if (userId !== session.user.id) throw new Error('no');",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "property read straight off the parsed input",
+    "want": "AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const userId = JSON.parse(formData.get('data') as string).userId;",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "array type",
+    "want": "AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const [{ userId }] = JSON.parse(formData.get('data') as string) as { userId: string }[];",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "Array<{...}>",
+    "want": "AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const [{ userId }] = JSON.parse(formData.get('data') as string) as Array<{ userId: string }>;",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "union with null",
+    "want": "AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const data = JSON.parse(formData.get('data') as string) as { userId: string } | null;",
+        "  await db.post.delete({ where: { id, authorId: data.userId } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "Pick<Claims, 'userId'>",
+    "want": "AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const { userId } = JSON.parse(formData.get('data') as string) as Pick<Claims, 'userId'>;",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "type named UserId",
+    "want": "AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const author = formData.get('author') as UserId;",
+        "  await db.post.delete({ where: { id, authorId: author } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "type alias in the action",
+    "want": "AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  type Input = { userId: string };",
+        "  const { userId } = JSON.parse(formData.get('data') as string) as Input;",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "where object as const",
+    "want": "no AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const where = { id, userId: session.user.id } as const;",
+        "  await db.post.delete({ where });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "where object cast to a type",
+    "want": "no AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  await db.post.delete({ where: { id, userId: session.user.id } as Prisma.PostWhereUniqueInput });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "where object satisfies a type",
+    "want": "no AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  await db.post.delete({ where: { id, userId: session.user.id } satisfies Prisma.PostWhereUniqueInput });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "cast inside the scope",
+    "want": "no AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  await db.post.delete({ where: { id, userId: (session.user as { id: string }).id } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "typed variable holds the session user",
+    "want": "no AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const userId: string = session.user.id;",
+        "  await db.post.delete({ where: { id, authorId: userId } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "cast row compared with the session",
+    "want": "no AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const post = await db.post.findUnique({ where: { id } });",
+        "  if ((post as { userId: string }).userId !== session.user.id) throw new Error('no');",
+        "  await db.post.delete({ where: { id } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "typed row compared with the session",
+    "want": "no AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const post: { userId: string } | null = await db.post.findUnique({ where: { id } });",
+        "  if (post?.userId !== session.user.id) throw new Error('no');",
+        "  await db.post.delete({ where: { id } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "scoped lookups in Promise.all",
+    "want": "no AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const input = JSON.parse(formData.get('data') as string);",
+        "  const [post] = await Promise.all([db.post.findUnique({ where: { id: input.id, userId: session.user.id } })]);",
+        "  return post;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  },
+  {
+    "name": "as is a variable name",
+    "want": "no AUTH-003",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16\"}}"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import jwt from 'jsonwebtoken';",
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "type Claims = { userId: string };",
+        "export async function removePost(formData: FormData) {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  const id = formData.get('id') as string;",
+        "  const as = session.user.id;",
+        "  await db.post.delete({ where: { id, userId: as } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "ACTION removePost() protected"
+    ]
+  }
+]

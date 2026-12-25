@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.0
+
+### Added
+- Django and Django REST Framework routes are read: `urlpatterns` with `path()`, `re_path()` and `include()` prefixes, function and class-based views. Recognised guards are `@login_required`, `@permission_required`, `LoginRequiredMixin`, `PermissionRequiredMixin`, `LoginRequiredMiddleware`, DRF `permission_classes` with `DEFAULT_PERMISSION_CLASSES`, and a check of `request.user` at the start of the view. A decorator, mixin or permission class that AuthWarden does not know makes the route `unknown`, not `unprotected`. DRF routers (`include(router.urls)`) are reported as `unknown`. (Contributed by Shahbaz Ahmed in #38, closes #4.)
+
+### Fixed
+- AUTH-003 no longer counts an owner word in a TypeScript type as an ownership check. `const { userId } = jwt.decode(token) as { userId: string }` was clean, while the same line without the cast was HIGH. The same goes for `satisfies`, `const data: { userId: string } = ...`, `parse<{ userId: string }>(...)`, and `JSON.parse(...).userId`. A type on a value that comes from the session changes nothing. (Reported by Sunnatulla E. in a comment on the Medium write-up.)
+
 ## 1.18.1
 
 ### Fixed

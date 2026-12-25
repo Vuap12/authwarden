@@ -13,6 +13,7 @@ Fixes #(issue number if applicable)
 ## Verification Checklist
 - [ ] My code adheres to the project's zero-dependency standard (`dependencies: {}`).
 - [ ] I have run local tests with `node --test test/*.test.js` and all tests pass.
+- [ ] `npm run shapes` reports no regressions.
 - [ ] I have run self-dogfooding scan with `node bin/authwarden.js scan .` without false positives.
 - [ ] New rules include test fixtures with both vulnerable and remediated cases.
 - [ ] Secrets in test fixtures are mocked/redacted without hardcoding real credentials.

@@ -58,6 +58,75 @@ const RATE_LIMIT_SIGNALS = [
 const JS_ROUTE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
 // Per scanned project: request body keys the server fills in from the caller's identity.
 const serverSetBodyKeysMemo = new WeakMap();
+const TS_EXTS = new Set(['.ts', '.tsx', '.mts', '.cts']);
+/** End of the type expression that starts at `at` in a skeleton, or -1: `{ userId: string }[] | null`. */
+function typeEnd(skel, at) {
+  const CLOSE = { '{': '}', '[': ']', '(': ')', '<': '>' };
+  const limit = Math.min(skel.length, at + 2000);
+  const blank = (k) => { while (k < limit && /\s/.test(skel[k])) k++; return k; };
+  const group = (k) => {
+    const open = skel[k];
+    for (let depth = 0; k < limit; k++) {
+      if (skel[k] === open) depth++;
+      else if (skel[k] === CLOSE[open] && !(open === '<' && skel[k - 1] === '=') && --depth === 0) return k + 1;
+    }
+    return -1;
+  };
+  let k = blank(at);
+  for (;;) {
+    if (skel[k] === '|' || skel[k] === '&') k = blank(k + 1); // a leading bar, as in multi-line unions
+    const word = /^(?:(?:readonly|keyof|typeof)\s+)*[\w$]+(?:\s*\.\s*[\w$]+)*/.exec(skel.slice(k, k + 200));
+    if (word) k += word[0].length;
+    else if (/["'`]/.test(skel[k] || '')) {
+      const end = skel.indexOf(skel[k], k + 1);
+      if (end === -1 || end >= limit) return -1;
+      k = end + 1;
+    } else if (skel[k] === '{' || skel[k] === '(' || skel[k] === '[') k = group(k);
+    else return -1;
+    // Type arguments and array brackets belong to the operand they follow.
+    while (k !== -1 && (skel[k] === '<' || skel[k] === '[')) k = group(k);
+    if (k === -1) return -1;
+    const next = blank(k);
+    if (!/[|&]/.test(skel[next] || '') || skel[next + 1] === skel[next]) return k;
+    k = next;
+  }
+}
+const lineWithoutTypesMemo = new WeakMap();
+/**
+ * The code lines of a TypeScript file with the types of values blanked: `x as { userId: string }`,
+ * `x satisfies T`, `const x: { userId: string } = ...`, `<{ userId: string }>x`, `parse<{ userId: string }>(x)`,
+ * and the bodies of `type T = ...` and `interface T { ... }`.
+ * A type describes a value and checks nothing, so an owner word in it is no evidence of an
+ * ownership check. Signatures keep their types. Line numbers and columns do not move.
+ */
+function codeLinesWithoutTypes(file) {
+  if (!TS_EXTS.has(file.ext)) return getCodeLines(file);
+  if (lineWithoutTypesMemo.has(file)) return lineWithoutTypesMemo.get(file);
+  const skel = getSkeleton(file);
+  const spans = [];
+  for (const m of skel.matchAll(/\b(?:as|satisfies)\s+(?!const\b)|\b(?:const|let|var)\s+(?:\{[^{}]*\}|\[[^[\]]*\]|[\w$]+)\s*:|<(?=\s*\{)|\btype\s+[\w$]+\s*=(?!=)|\binterface\s+[\w$]+\s*(?=\{)/g)) {
+    if (/^(?:as|satisfies)/.test(m[0])) {
+      let prev = m.index - 1;
+      while (prev >= 0 && /\s/.test(skel[prev])) prev--;
+      if (!/[\w$)\]}"'`!]/.test(skel[prev] || '')) continue; // a name (`as = 1`), not a cast
+      if (/^\s*(?:import|export)\b/.test(skel.slice(skel.lastIndexOf('\n', m.index) + 1, m.index))) continue; // a renamed import
+    }
+    const from = m.index + m[0].length;
+    const to = typeEnd(skel, from);
+    if (to === -1) continue;
+    if (/:$/.test(m[0]) && !/^\s*(?:=(?![=>])|;|\n)/.test(skel.slice(to, to + 80))) continue;
+    if (m[0] === '<' && !/^\s*>/.test(skel.slice(to, to + 80))) continue;
+    spans.push([from, to]);
+  }
+  let lines = getCodeLines(file);
+  if (spans.length) {
+    const chars = getCode(file).split('');
+    for (const [from, to] of spans) for (let k = from; k < to; k++) if (chars[k] !== '\n') chars[k] = ' ';
+    lines = chars.join('').split('\n');
+  }
+  lineWithoutTypesMemo.set(file, lines);
+  return lines;
+}
 // Names of owner keys. A Server Action argument or a variable taken from the request with one of
 // these names is chosen by the caller, so it identifies nobody.
 const OWNER_WORD = 'user_?id|tenant_?id|owner_?id|org_?id|account_?id|author_?id|member_?id|customer_?id';
@@ -1707,6 +1776,7 @@ export function scanApiAuth(file, ctx = {}) {
 
   // 8. BOLA / IDOR Pattern & Sensitive Data Exposure
   const codeLines = getCodeLines(file);
+  const valueLines = codeLinesWithoutTypes(file); // the same lines, types blanked
 
   // Ownership evidence has to come from the function that runs the query. A fixed window of
   // nearby lines let a req.user in a neighbouring route hide an unscoped lookup.
@@ -1955,7 +2025,7 @@ export function scanApiAuth(file, ctx = {}) {
     const fromParam = params.length ? new RegExp(`(?<![\\w$.])(?:${params.map(esc).join('|')})(?![\\w$])`) : null;
     const assigns = [];
     for (let k = lo; k <= hi; k++) {
-      for (const m of (codeLines[k] || '').matchAll(/\b(?:const|let|var)\s+(\{[^}=]*\}|\[[^\]=]*\]|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?![=>])([^;]*)/g)) {
+      for (const m of (valueLines[k] || '').matchAll(/\b(?:const|let|var)\s+(\{[^}=]*\}|\[[^\]=]*\]|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?![=>])([^;]*)/g)) {
         const rhs = m[2];
         if (VERIFIED_IDENTITY.test(rhs) || CALLER_IDENTITY.test(rhs)) continue;
         // A token that has been verified or decoded yields the caller's identity, even though the
@@ -1963,12 +2033,13 @@ export function scanApiAuth(file, ctx = {}) {
         if (TOKEN_IDENTITY_CALL.test(rhs)) continue;
         // A lookup result is the stored row, not the input: const post = await db.post.find(...)
         if (/\bawait\s+[\w$.]+\s*\.\s*(?:find|get|load|fetch|query|select)\w*\s*\(/i.test(rhs)) continue;
-        assigns.push({ lhs: m[1], rhs });
+        assigns.push({ lhs: m[1], rhs, line: k });
       }
     }
     // Follow the value through intermediate names: const parsed = Schema.safeParse(Object.fromEntries(formData)),
     // then const { userId } = parsed.data; or const data = Schema.parse(...), then data.userId.
     const sourceOf = new Map();
+    const lines = new Set();
     for (let changed = true, pass = 0; changed && pass < 4; pass++) {
       changed = false;
       const viaName = all.size ? new RegExp(`(?<![\\w$.])(?:${[...all].map(esc).join('|')})(?![\\w$])`) : null;
@@ -1980,13 +2051,14 @@ export function scanApiAuth(file, ctx = {}) {
           if (hit) from = sourceOf.get(hit[0]) || 'action';
         }
         if (!from) continue;
+        lines.add(a.line);
         for (const n of a.lhs.match(/[A-Za-z_$][\w$]*/g) || []) {
           if (!all.has(n)) { all.add(n); sourceOf.set(n, from); changed = true; }
           if (ACTION_OWNER_PARAM.test(n) && !source.has(n)) source.set(n, from);
         }
       }
     }
-    const result = { owner: [...source.keys()], source, sourceOf, all: [...all], params, sig: action ? action.sig : -1, from: action ? action.from : -1 };
+    const result = { owner: [...source.keys()], source, sourceOf, lines, all: [...all], params, sig: action ? action.sig : -1, from: action ? action.from : -1 };
     callerChosenMemo.set(key, result);
     return result;
   };
@@ -2014,10 +2086,13 @@ export function scanApiAuth(file, ctx = {}) {
       reps.push(new RegExp(`(?<![\\w$.])(?:${p})\\s*\\??\\.\\s*get\\s*\\(\\s*['"][^'"\\n]*['"]\\s*\\)`, 'g'));
     }
     const ownerWords = new RegExp(`\\b(?:${OWNER_WORD})\\b`, 'gi');
+    const inputProperty = new RegExp(`\\)\\s*\\??\\.\\s*(?:${OWNER_WORD})\\s*;?\\s*$`, 'i');
     return text.split('\n').map((l, k) => {
       const at = first + k;
       if (cc.sig >= 0 && at >= cc.sig && at <= cc.from) return l.replace(ownerWords, ' ');
       if (VERIFIED_IDENTITY.test(l) || CALLER_IDENTITY.test(l)) return l;
+      // const userId = JSON.parse(formData.get('data')).userId: the property read off the input
+      if (cc.lines.has(at)) l = l.replace(inputProperty, ')');
       return reps.reduce((t, re) => t.replace(re, ' '), l);
     }).join('\n');
   };
@@ -2026,8 +2101,8 @@ export function scanApiAuth(file, ctx = {}) {
     const args = callerChosenAt(i);
     let end = i;
     for (let depth = parenDepth(codeLines[i] || ''); depth > 0 && end + 1 < Math.min(to, i + 8); ) depth += parenDepth(codeLines[++end] || '');
-    if (hasOwnerEvidence(withoutCallerChosen(codeLines.slice(from, end + 1).join('\n'), args, from))) return { ok: true };
-    const after = withoutNonEvidence(withoutCallerChosen(codeLines.slice(end + 1, to).join('\n'), args, end + 1)).split('\n');
+    if (hasOwnerEvidence(withoutCallerChosen(valueLines.slice(from, end + 1).join('\n'), args, from))) return { ok: true };
+    const after = withoutNonEvidence(withoutCallerChosen(valueLines.slice(end + 1, to).join('\n'), args, end + 1)).split('\n');
     // Names and responses are read from the skeleton, so text inside strings is never one.
     const skel = getSkeletonLines(file);
     const lookupLine = skel[i] || '';
@@ -2296,9 +2371,9 @@ export function scanApiAuth(file, ctx = {}) {
         // An owner check that only passes on a caller-chosen value: name that value.
         const cc = !callers && !ownerCheck.check ? callerChosenAt(i) : null;
         const [wFrom, wTo] = ownerRange(i);
-        const wText = codeLines.slice(wFrom, wTo).join('\n');
+        const wText = valueLines.slice(wFrom, wTo).join('\n');
         const chosenName = cc && hasOwnerEvidence(wText)
-          ? (cc.owner.find(n => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])(?!\\s*:)`).test(codeLines.slice(Math.max(wFrom, cc.from + 1), wTo).join('\n'))) ||
+          ? (cc.owner.find(n => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])(?!\\s*:)`).test(valueLines.slice(Math.max(wFrom, cc.from + 1), wTo).join('\n'))) ||
             ((cc.params.length || cc.all.length) ? (wText.match(new RegExp(`(?<![\\w$.])(?:${[...new Set([...cc.params, ...cc.all])].map(esc).join('|')})(?:\\s*\\??\\.\\s*[A-Za-z_$][\\w$]*)*?\\s*\\??\\.\\s*(?:${OWNER_WORD})\\b`, 'i')) || [])[0] : null))
           : null;
         const chosenFrom = chosenName ? (cc.source.get(chosenName) || cc.sourceOf.get(chosenName.split(/\s*\??\.\s*/)[0]) || 'action') : null;
