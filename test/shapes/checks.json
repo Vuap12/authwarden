@@ -1,0 +1,1038 @@
+[
+  {
+    "name": "Bearer template",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (req.headers.get(\"authorization\") !== `Bearer ${process.env.CRON_SECRET}`) return new Response('x', { status: 401 });await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "Bearer template, header var",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " const h = req.headers.get(\"authorization\");",
+        " if (h !== `Bearer ${process.env.CRON_SECRET}`) return new Response('x', { status: 401 });await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "Bearer template, secret var",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " const s = process.env.CRON_SECRET;",
+        " const h = req.headers.get(\"authorization\");",
+        " if (!h || h !== `Bearer ${s}`) return new Response('x', { status: 401 });await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "Bearer template, secret checked",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " const s = process.env.CRON_SECRET;",
+        " if (!s || req.headers.get(\"authorization\") !== `Bearer ${s}`) return new Response('x', { status: 401 });await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "Bearer template, env checked",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (!process.env.CRON_SECRET || req.headers.get(\"authorization\") !== `Bearer ${process.env.CRON_SECRET}`) return new Response('x', { status: 401 });await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "Bearer template, env checked before",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (!process.env.CRON_SECRET) return new Response(\"x\", { status: 500 });",
+        " if (req.headers.get(\"authorization\") !== `Bearer ${process.env.CRON_SECRET}`) return new Response('x', { status: 401 });await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "validated env module",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (req.headers.get(\"authorization\") !== `Bearer ${env.CRON_SECRET}`) return new Response('x', { status: 401 });await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "env === 1, call",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (process.env.VERCEL === \"1\") await requireUser();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "env === 1, block",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (process.env.VERCEL === \"1\") {",
+        " await requireUser();",
+        " }",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "!env flag",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (!process.env.DISABLE_AUTH) await requireUser();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "env, session inline",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (process.env.VERCEL === \"1\") {",
+        " const s = await auth();",
+        " if (!s) return new Response('x', { status: 401 });",
+        " }",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "setting, call",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (settings.private) await requireUser();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "flag, direct auth.protect",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (enabled) await auth.protect();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "NODE_ENV not development",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (process.env.NODE_ENV !== \"development\") await requireUser();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "NODE_ENV production",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (process.env.NODE_ENV === \"production\") await requireUser();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "write inside branch",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (settings.save) {",
+        " await requireUser();",
+        " await db.post.create({ data: { title: 'x' } });",
+        " }",
+        " return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "both branches",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (body.admin) await requireAdmin();",
+        " else await requireUser();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "extra check in branch",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " await requireUser();",
+        " if (settings.strict) await requireAdmin();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "no session then require",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " const s = await auth();",
+        " if (!s) await requireUser();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "api key or user",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " const key = req.headers.get(\"x-api-key\");",
+        " if (!key) await requireUser();",
+        " else await verifyApiKey(key);",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "early exit then check",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { requireUser } from '@/lib/user';",
+        "export async function POST(req) {",
+        " if (!settings.open) return new Response(\"x\", { status: 404 });",
+        " await requireUser();",
+        "await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "lib/user.ts": [
+        "import { auth } from './auth';",
+        "export async function requireUser() {",
+        " const s = await auth();",
+        " if (!s) throw new Error('Unauthorized');",
+        " return s;",
+        "}",
+        "export async function getUser() { return await auth(); }",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "write again in catch",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { auth, requireUser } from '@/lib/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  try { await requireUser(); } catch (e) { await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({}); }",
+        "}",
+        ""
+      ],
+      "lib/auth.ts": [
+        "import { cookies } from 'next/headers';",
+        "export async function auth() { return verify((await cookies()).get('s')); }",
+        "export async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "public &&",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { auth, requireUser } from '@/lib/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const session = await auth();",
+        " if (!session && !isPublic(req)) return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/auth.ts": [
+        "import { cookies } from 'next/headers';",
+        "export async function auth() { return verify((await cookies()).get('s')); }",
+        "export async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "opts.required &&",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { auth, requireUser } from '@/lib/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const session = await auth();",
+        " if (!session && opts.required) return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/auth.ts": [
+        "import { cookies } from 'next/headers';",
+        "export async function auth() { return verify((await cookies()).get('s')); }",
+        "export async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "mode &&",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { auth, requireUser } from '@/lib/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const session = await auth();",
+        " if (!session && req.method !== 'GET') return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/auth.ts": [
+        "import { cookies } from 'next/headers';",
+        "export async function auth() { return verify((await cookies()).get('s')); }",
+        "export async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "no session and no key",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { auth, requireUser } from '@/lib/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const session = await auth();",
+        " const apiKey = req.headers.get('x-api-key');",
+        " if (!session && !apiKey) return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/auth.ts": [
+        "import { cookies } from 'next/headers';",
+        "export async function auth() { return verify((await cookies()).get('s')); }",
+        "export async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "not awaited",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { auth, requireUser } from '@/lib/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  requireUser();",
+        " await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/auth.ts": [
+        "import { cookies } from 'next/headers';",
+        "export async function auth() { return verify((await cookies()).get('s')); }",
+        "export async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "finally",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { auth, requireUser } from '@/lib/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  try { const session = await auth();",
+        " if (!session) throw new Error('x'); } finally { await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({}); }",
+        "}",
+        ""
+      ],
+      "lib/auth.ts": [
+        "import { cookies } from 'next/headers';",
+        "export async function auth() { return verify((await cookies()).get('s')); }",
+        "export async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "user by body",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { auth, requireUser } from '@/lib/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const user = await getUser(await req.json());",
+        " if (!user) return new Response('x', { status: 404 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/auth.ts": [
+        "import { cookies } from 'next/headers';",
+        "export async function auth() { return verify((await cookies()).get('s')); }",
+        "export async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "plain",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "import { auth, requireUser } from '@/lib/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const session = await auth();",
+        " if (!session) return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ],
+      "lib/auth.ts": [
+        "import { cookies } from 'next/headers';",
+        "export async function auth() { return verify((await cookies()).get('s')); }",
+        "export async function requireUser() { const s = await auth(); if (!s) throw new Error('Unauthorized'); return s; }",
+        ""
+      ],
+      "package.json": [
+        "{}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "direct call && setting",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "export async function POST(req) {",
+        " if (!(await auth()) && settings.private) return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "setting && direct call",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "export async function POST(req) {",
+        " if (settings.private && !(await auth())) return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "direct call alone",
+    "want": "protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "export async function POST(req) {",
+        " if (!(await auth())) return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts protected"
+    ]
+  },
+  {
+    "name": "variable && setting",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "export async function POST(req) {",
+        " const session = await auth();",
+        " if (!session && settings.private) return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "getServerSession && setting",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "export async function POST(req) {",
+        " if (!(await getServerSession(opts)) && settings.private) return new Response('x', { status: 401 });",
+        " await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "only logs",
+    "want": "not protected",
+    "files": {
+      "app/api/posts/route.ts": [
+        "export async function POST(req) {",
+        " if (!(await auth())) console.log(1);",
+        " await db.post.create({ data: { title: 'x' } });",
+        "}",
+        ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "POST /api/posts unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]
