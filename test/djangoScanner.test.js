@@ -1040,3 +1040,62 @@ test('Django: a message or a log line before the redirect does not undo the chec
     assert.equal(route(r, `/${n}/`)?.auth, 'unprotected', n);
   }
 });
+
+const orderDetail = (...body) => ({
+  'app/permissions.py': L(
+    'from rest_framework.permissions import BasePermission',
+    'class IsOwner(BasePermission):',
+    '    def has_object_permission(self, request, view, obj):',
+    '        return obj.owner == request.user',
+    '',
+  ),
+  'app/views.py': L(
+    'from django.shortcuts import get_object_or_404',
+    'from rest_framework.decorators import api_view, permission_classes',
+    'from rest_framework.permissions import IsAuthenticated',
+    'from rest_framework.response import Response',
+    'from .permissions import IsOwner',
+    'from .models import Order',
+    '',
+    '@api_view([\'GET\'])',
+    '@permission_classes([IsAuthenticated, IsOwner])',
+    'def order_detail(request, pk):',
+    ...body.map(l => (l ? `    ${l}` : '')),
+    '',
+  ),
+  'app/urls.py': L(
+    'from django.urls import path',
+    'from . import views',
+    'urlpatterns = [',
+    "    path('orders/<int:pk>/', views.order_detail),",
+    ']',
+    '',
+  ),
+});
+
+test('AUTH-003: get_object_or_404 by pk with an object permission that is never called', async () => {
+  const r = await scan(orderDetail(
+    'order = get_object_or_404(Order, pk=pk)',
+    'return Response({\'id\': order.id})',
+  ));
+  const hits = r.findings.filter(f => f.rule === 'AUTH-003');
+  assert.equal(hits.length, 1, JSON.stringify(r.findings, null, 2));
+});
+
+test('AUTH-003: get_object_or_404 scoped to the owner stays quiet', async () => {
+  const r = await scan(orderDetail(
+    'order = get_object_or_404(Order, pk=pk, owner=request.user)',
+    'return Response({\'id\': order.id})',
+  ));
+  assert.deepEqual(r.findings.filter(f => f.rule === 'AUTH-003'), []);
+});
+
+test('AUTH-003 stays quiet when the object is checked after the lookup', async () => {
+  const r = await scan(orderDetail(
+    'order = Order.objects.get(pk=pk)',
+    'if order.owner != request.user:',
+    '    raise PermissionDenied',
+    'return Response({\'id\': order.id})',
+  ));
+  assert.deepEqual(r.findings.filter(f => f.rule === 'AUTH-003'), []);
+});
