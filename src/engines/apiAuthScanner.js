@@ -2115,10 +2115,22 @@ export function scanApiAuth(file, ctx = {}) {
     // (const data = { ...order }) it is the object itself.
     const nameRe = (ns) => new RegExp(`(?:(?<=(?<![\\w$.])\\.\\.\\.)|(?<![\\w$.]))(?:${[...ns].map(n => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`);
     let varRe = names.size ? nameRe(names) : null;
+    // Django: the owner is in the lookup itself, get_object_or_404(Order, pk=pk, owner=request.user)
+    // or a queryset already filtered that way. Read from the skeleton statement only.
+    if (/\bowner(?:_id)?\s*=\s*request\.user\b/.test(skel.slice(i, end + 1).join('\n'))) return { ok: true };
     for (let k = 0; k < after.length; k++) {
       if (OWNER_EVIDENCE.test(after[k])) return { ok: true };
       if (!varRe) continue;
       const raw = skel[end + 1 + k] || '';
+      // Django/DRF guards after the lookup, on the object just loaded: check_object_permissions
+      // runs has_object_permission, and a request.user comparison that rejects. A guard before
+      // the lookup, on another object, or without a reject is not an owner check.
+      const ns = [...names].map(esc).join('|');
+      if (new RegExp(`\bcheck_object_permissions\s*\(\s*request\s*,\s*(?:${ns})\s*\)`).test(raw)) return { ok: true };
+      if (new RegExp(`\bif\b[^:]*\b(?:${ns})\s*\.\s*\w+\s*(?:!=|is\s+not)\s*request\.user\b|\bif\b[^:]*\brequest\.user\s*(?:!=|is\s+not)\s*(?:${ns})\s*\.\s*\w+`).test(raw)) {
+        const tail = [raw.slice(raw.indexOf(':') + 1), ...(skel.slice(end + 2 + k, end + 4 + k))].join('\n');
+        if (/\b(?:raise|return)\b/.test(tail)) return { ok: true };
+      }
       for (const stmt of raw.split(';')) {
         const assign = stmt.match(/^\s*(?:(?:const|let|var|val)\s+|[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*|\{[^}=]*\}|\[[^\]=]*\])\s*(?::[^=]+)?=(?![=>])(.*)$/);
         if (!assign || !varRe.test(assign[2])) continue;
@@ -2346,7 +2358,7 @@ export function scanApiAuth(file, ctx = {}) {
     const probe = /\.\w+\s*\(\s*\{?\s*$/.test(line)
       ? [line, ...codeLines.slice(i + 1, i + 4)].map(l => (l || '').trim()).join(' ')
       : line;
-    if (/\.(?:findById(?:And(?:Update|Delete|Remove))?|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.(?:find(?:Unique|First|One|All)?(?:OrThrow)?|delete(?:Many)?|update(?:Many)?|destroy)\s*\(\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.update\s*\([^;\n]*?,\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.(?:deleteOne|updateOne|update|remove|findOneAndUpdate|findOneAndDelete|findOneAndRemove)\s*\(\s*\{\s*_id\s*:\s*(?:req|request|ctx)\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)/i.test(probe) ||
+    if (/\.(?:findById(?:And(?:Update|Delete|Remove))?|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.(?:find(?:Unique|First|One|All)?(?:OrThrow)?|delete(?:Many)?|update(?:Many)?|destroy)\s*\(\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.update\s*\([^;\n]*?,\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.(?:deleteOne|updateOne|update|remove|findOneAndUpdate|findOneAndDelete|findOneAndRemove)\s*\(\s*\{\s*_id\s*:\s*(?:req|request|ctx)\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)|\bget_object_or_404\s*\(.*\b(?:id|pk)\s*=/i.test(probe) ||
         PARENT_LOOKUP.test(probe)) {
       // Lookup keyed by the caller's own identity is not an object reference from the client
       const keyedByCaller = /\(\s*(?:req\.user|request\.user|loggedInUser|currentUser|authenticatedUser|authUser|session\.user)\b[\w.?]*\s*[,)]/.test(probe) ||
@@ -2354,7 +2366,7 @@ export function scanApiAuth(file, ctx = {}) {
         /\b_?id\s*:\s*(?:req\.user|request\.user|loggedInUser|currentUser|authenticatedUser|authUser|session\??\.user|ctx\.user|ctx\.state\.user)\b/.test(probe);
       // The call must be code, not text in a string (rule metadata, a demo snippet).
       const skelProbe = [i, i + 1, i + 2, i + 3].slice(0, probe === line ? 1 : 4).map(k => getSkeletonLines(file)[k] || '').join(' ');
-      const inCode = /\.(?:findById\w*|findByPk|find\w*|delete\w*|update\w*|destroy|remove|FindAsync|FirstOrDefault\w*|filter_by|filter|get)\s*\(/.test(skelProbe);
+      const inCode = /\.(?:findById\w*|findByPk|find\w*|delete\w*|update\w*|destroy|remove|FindAsync|FirstOrDefault\w*|filter_by|filter|get)\s*\(|\bget_object_or_404\s*\(/.test(skelProbe);
       const ownerCheck = keyedByCaller || !inCode ? { ok: true } : ownerCheckAt(i);
       const hasOwnerCheck = ownerCheck.ok;
 
