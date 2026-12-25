@@ -1042,160 +1042,76 @@ test('Django: a message or a log line before the redirect does not undo the chec
 });
 
 const orderDetail = (...body) => ({
-  'app/permissions.py': L(
-    'from rest_framework.permissions import BasePermission',
+  'manage.py': '',
+  'app/urls.py': L(
+    'from django.urls import path',
+    'from . import views',
+    "urlpatterns = [path('orders/<int:pk>/', views.OrderDetail.as_view())]"
+  ),
+  'app/views.py': L(
+    'from django.shortcuts import get_object_or_404',
+    'from rest_framework.exceptions import PermissionDenied',
+    'from rest_framework.permissions import BasePermission, IsAuthenticated',
+    'from rest_framework.response import Response',
+    'from rest_framework.views import APIView',
+    'from .models import Order',
+    '',
     'class IsOwner(BasePermission):',
     '    def has_object_permission(self, request, view, obj):',
     '        return obj.owner == request.user',
     '',
-  ),
-  'app/views.py': L(
-    'from django.shortcuts import get_object_or_404',
-    'from rest_framework.decorators import api_view, permission_classes',
-    'from rest_framework.permissions import IsAuthenticated',
-    'from rest_framework.response import Response',
-    'from .permissions import IsOwner',
-    'from .models import Order',
-    '',
-    '@api_view([\'GET\'])',
-    '@permission_classes([IsAuthenticated, IsOwner])',
-    'def order_detail(request, pk):',
-    ...body.map(l => (l ? `    ${l}` : '')),
-    '',
-  ),
-  'app/urls.py': L(
-    'from django.urls import path',
-    'from . import views',
-    'urlpatterns = [',
-    "    path('orders/<int:pk>/', views.order_detail),",
-    ']',
-    '',
-  ),
-});
-
-test('AUTH-003: get_object_or_404 by pk with an object permission that is never called', async () => {
-  const r = await scan(orderDetail(
-    'order = get_object_or_404(Order, pk=pk)',
-    'return Response({\'id\': order.id})',
-  ));
-  const hits = r.findings.filter(f => f.rule === 'AUTH-003');
-  assert.equal(hits.length, 1, JSON.stringify(r.findings, null, 2));
-});
-
-test('AUTH-003: get_object_or_404 scoped to the owner stays quiet', async () => {
-  const r = await scan(orderDetail(
-    'order = get_object_or_404(Order, pk=pk, owner=request.user)',
-    'return Response({\'id\': order.id})',
-  ));
-  assert.deepEqual(r.findings.filter(f => f.rule === 'AUTH-003'), []);
-});
-
-test('AUTH-003 stays quiet when the object is checked after the lookup', async () => {
-  const r = await scan(orderDetail(
-    'order = Order.objects.get(pk=pk)',
-    'if order.owner != request.user:',
-    '    raise PermissionDenied',
-    'return Response({\'id\': order.id})',
-  ));
-  assert.deepEqual(r.findings.filter(f => f.rule === 'AUTH-003'), []);
-const dispatchView = (...body) => ({
-  'manage.py': '',
-  'app/urls.py': L(
-    'from django.urls import path',
-    'from . import views',
-    "urlpatterns = [path('orders/', views.OrderCreate.as_view())]"
-  ),
-  'app/views.py': L(
-    'from django.contrib.auth.mixins import LoginRequiredMixin',
-    'from django.http import HttpResponse',
-    'from django.views import View',
-    'from .models import Order',
-    '',
-    'class OrderCreate(LoginRequiredMixin, View):',
-    '    def dispatch(self, request, *args, **kwargs):',const orderDetail = (...body) => ({
-  'manage.py': '',
-  'app/models.py': L(
-    'from django.conf import settings',
-    'from django.db import models',
-    '',
-    'class Order(models.Model):',
-    '    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)'
-  ),
-  'app/serializers.py': L(
-    'from rest_framework import serializers',
-    'from .models import Order',
-    '',
-    'class OrderSerializer(serializers.ModelSerializer):',
-    '    class Meta:',
-    '        model = Order',
-    "        fields = ['id', 'owner']"
-  ),
-  'app/permissions.py': L(
-    'from rest_framework import permissions',
-    '',
-    'class IsOwner(permissions.BasePermission):',
-    '    def has_object_permission(self, request, view, obj):',
-    '        return obj.owner == request.user'
-  ),
-  'app/views.py': L(
-    'from django.shortcuts import get_object_or_404',
-    'from rest_framework.response import Response',
-    'from rest_framework.views import APIView',
-    'from .models import Order',
-    'from .permissions import IsOwner',
-    '',
     'class OrderDetail(APIView):',
-    '    permission_classes = [IsOwner]',
+    '    permission_classes = [IsAuthenticated, IsOwner]',
     '',
     '    def get(self, request, pk):',
-    ...body.map((l) => '        ' + l)
+    ...body.map(l => '        ' + l),
+    "        return Response({'id': order.id})"
   )
 });
 
-test('Django: get_object_or_404 by pk with an object permission that is never called raises AUTH-003', async () => {
-  const r = await scan(orderDetail(
-    'order = get_object_or_404(Order, pk=pk)',
-    "return Response({'id': order.id})"
-  ));
-  assert.equal(count(r, 'AUTH-003'), 1);
+test('AUTH-003 fires for an unscoped object lookup in a DRF view', async () => {
+  for (const lookup of [
+    'Order.objects.get(pk=pk)',
+    'get_object_or_404(Order, pk=pk)',
+    'get_object_or_404(Order.objects.all(), pk=pk)'
+  ]) {
+    const r = await scan(orderDetail(`order = ${lookup}`));
+    assert.equal(count(r, 'AUTH-003'), 1, lookup);
+  }
 });
 
-test('Django: get_object_or_404 scoped to the owner does not raise AUTH-003', async () => {
-  const r = await scan(orderDetail(
-    'order = get_object_or_404(Order, pk=pk, owner=request.user)',
-    "return Response({'id': order.id})"
-  ));
-  assert.equal(count(r, 'AUTH-003'), 0);
+test('AUTH-003 does not fire when the owner is in the query', async () => {
+  for (const lookup of [
+    'Order.objects.get(pk=pk, owner=request.user)',
+    'get_object_or_404(Order, pk=pk, owner=request.user)',
+    'get_object_or_404(Order.objects.filter(owner=request.user), pk=pk)'
+  ]) {
+    const r = await scan(orderDetail(`order = ${lookup}`));
+    assert.equal(count(r, 'AUTH-003'), 0, lookup);
+  }
 });
 
-test('Django: an owner check after get_object_or_404 does not raise AUTH-003', async () => {
-  const r = await scan(orderDetail(
-    'order = get_object_or_404(Order, pk=pk)',
-    'if order.owner != request.user:',
-    '    raise PermissionDenied',
-    "return Response({'id': order.id})"
-  ));
-  assert.equal(count(r, 'AUTH-003'), 0);
+test('AUTH-003 does not fire when the owner is checked after the lookup', async () => {
+  for (const guard of [
+    'self.check_object_permissions(request, order)',
+    'if order.owner != request.user: raise PermissionDenied',
+    'if request.user != order.owner: raise PermissionDenied'
+  ]) {
+    const r = await scan(orderDetail('order = get_object_or_404(Order, pk=pk)', guard));
+    assert.equal(count(r, 'AUTH-003'), 0, guard);
+  }
 });
 
 test('Django: get_object_or_404 scoped by user= or created_by=, or via self.queryset, does not raise AUTH-003', async () => {
   for (const scope of ['user=request.user', 'created_by=request.user']) {
-    const r = await scan(orderDetail(
-      `order = get_object_or_404(Order, pk=pk, ${scope})`,
-      "return Response({'id': order.id})"
-    ));
+    const r = await scan(orderDetail(`order = get_object_or_404(Order, pk=pk, ${scope})`));
     assert.equal(count(r, 'AUTH-003'), 0, scope);
   }
-  const r = await scan(orderDetail(
-    'order = get_object_or_404(self.queryset, pk=pk)',
-    "return Response({'id': order.id})"
-  ));
+  const r = await scan(orderDetail('order = get_object_or_404(self.queryset, pk=pk)'));
   assert.equal(count(r, 'AUTH-003'), 0);
 });
 
-
-
-  const dispatchView = (...body) => ({
+const dispatchView = (...body) => ({
   'manage.py': '',
   'app/urls.py': L(
     'from django.urls import path',
