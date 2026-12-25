@@ -417,7 +417,6 @@ export function scanDjango(files, ctx = {}) {
       /\breturn\b[\s\S]*\bredirect\s*\(/.test(exit) ||
       /\breturn\b[\s\S]*\bHttpResponseForbidden\b/.test(exit) ||
       /\breturn\b[\s\S]*\bstatus(?:_code)?\s*=\s*(?:40[13]\b|[\w.]*HTTP_40[13]\b)/.test(exit));
-    const writes = /\.(?:create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear)\s*\(|\bsend_mail\s*\(/;
     for (let i = 1; i < lines.length; i++) {
       if (!lines[i].trim() || indentOf(lines[i]) !== bodyIndent) continue;
       const cond = lines[i].match(/^\s*if\s+(.+):\s*(.*)$/);
@@ -436,7 +435,7 @@ export function scanDjango(files, ctx = {}) {
         }
         if (/\b(?:return|raise)\b/.test(lines[j])) { earlyExit = true; break; }
       }
-      if (writes.test(before) || earlyExit) continue;
+      if (WRITES.test(before) || earlyExit) continue;
       const branchLines = cond[2] ? [cond[2]] : [];
       for (let j = i + 1; j < lines.length && (!lines[j].trim() || indentOf(lines[j]) > bodyIndent); j++) {
         branchLines.push(lines[j]);
@@ -449,6 +448,45 @@ export function scanDjango(files, ctx = {}) {
     return false;
   };
 
+  /**
+   * True when a dispatch() writes before it hands over to super().dispatch(),
+   * where the auth mixins and the DRF permission checks run. The write has
+   * then happened for an anonymous caller too. A write that only runs for a
+   * signed-in user does not count (inside `if request.user.is_authenticated:`,
+   * or after a branch that returns for everyone else), and neither does
+   * kwargs.update(...).
+   */
+  const writesBeforeSuperDispatch = (dispatchBody) => {
+    const calls = [...dispatchBody.matchAll(SUPER_DISPATCH)];
+    if (!calls.length) return false;
+    const lines = dispatchBody.slice(0, calls.at(-1).index).split('\n');
+    // The index of the first line after the indented block that lines[i] opens.
+    const blockEnd = (i) => {
+      let end = i + 1;
+      while (end < lines.length && (!lines[end].trim() || indentOf(lines[end]) > indentOf(lines[i]))) end++;
+      return end;
+    };
+    const bodyIndent = Math.min(...lines.slice(1).filter(l => l.trim()).map(indentOf));
+    for (let i = 1; i < lines.length; i++) {
+      const cond = lines[i].match(/^\s*if\s+(?:self\.)?request\.user\.is_authenticated\b([^:]*):/);
+      if (cond && /^\s*(?:and\b.*)?$/.test(cond[1]) && !/\bor\b/.test(cond[1])) {
+        i = blockEnd(i) - 1;
+        continue;
+      }
+      if (indentOf(lines[i]) === bodyIndent &&
+          /^\s*if\s+(?:not\s+(?:self\.)?request\.user\.is_authenticated|(?:self\.)?request\.user\.is_anonymous)\s*:\s*$/.test(lines[i])) {
+        const block = lines.slice(i + 1, blockEnd(i)).filter(l => l.trim());
+        const last = block.filter(l => indentOf(l) === indentOf(block[0])).at(-1) || '';
+        if (/^\s*(?:return|raise)\b/.test(last)) return WRITES.test(block.join('\n'));
+      }
+      if (WRITES.test(lines[i].replace(/\bkwargs\.update\s*\(/g, ''))) return true;
+    }
+    return false;
+  };
+
+  const SUPER_DISPATCH = /\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/g;
+  // Calls that change something on the server.
+  const WRITES = /\.(?:create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear)\s*\(|\bsend_mail\s*\(/;
   // Calls that may run for an anonymous caller before the branch rejects.
   const HARMLESS_CALLS = new RegExp('^(?:' + [
     '(?:\\w+\\.)*messages\\.(?:debug|info|success|warning|error|add_message)',
@@ -816,8 +854,15 @@ export function scanDjango(files, ctx = {}) {
     }
     // A dispatch() that never calls super().dispatch() bypasses the mixin and
     // DRF permission checks that live in dispatch: they cannot be shown to apply.
-    const dispatchOverride = dispatchIndex !== -1 && !/\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/.test(dispatchBody);
-    const overrideUnknown = { auth: 'unknown', evidence: `${cls.name}.dispatch overrides dispatch without calling super().dispatch() (${cls.rel})` };
+    // One that writes first has done so before those checks run.
+    const skipsSuper = dispatchIndex !== -1 && dispatchBody.search(SUPER_DISPATCH) === -1;
+    const dispatchOverride = skipsSuper || writesBeforeSuperDispatch(dispatchBody);
+    const overrideUnknown = {
+      auth: 'unknown',
+      evidence: skipsSuper
+        ? `${cls.name}.dispatch overrides dispatch without calling super().dispatch() (${cls.rel})`
+        : `${cls.name}.dispatch writes before it calls super().dispatch(), where the auth check runs (${cls.rel})`
+    };
 
     // A get_permissions() override decides the permissions at runtime (it may
     // return [AllowAny()] for some methods), so permission_classes and the

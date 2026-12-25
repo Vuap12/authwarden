@@ -1098,4 +1098,179 @@ test('AUTH-003 stays quiet when the object is checked after the lookup', async (
     'return Response({\'id\': order.id})',
   ));
   assert.deepEqual(r.findings.filter(f => f.rule === 'AUTH-003'), []);
+const dispatchView = (...body) => ({
+  'manage.py': '',
+  'app/urls.py': L(
+    'from django.urls import path',
+    'from . import views',
+    "urlpatterns = [path('orders/', views.OrderCreate.as_view())]"
+  ),
+  'app/views.py': L(
+    'from django.contrib.auth.mixins import LoginRequiredMixin',
+    'from django.http import HttpResponse',
+    'from django.views import View',
+    'from .models import Order',
+    '',
+    'class OrderCreate(LoginRequiredMixin, View):',
+    '    def dispatch(self, request, *args, **kwargs):',const orderDetail = (...body) => ({
+  'manage.py': '',
+  'app/models.py': L(
+    'from django.conf import settings',
+    'from django.db import models',
+    '',
+    'class Order(models.Model):',
+    '    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)'
+  ),
+  'app/serializers.py': L(
+    'from rest_framework import serializers',
+    'from .models import Order',
+    '',
+    'class OrderSerializer(serializers.ModelSerializer):',
+    '    class Meta:',
+    '        model = Order',
+    "        fields = ['id', 'owner']"
+  ),
+  'app/permissions.py': L(
+    'from rest_framework import permissions',
+    '',
+    'class IsOwner(permissions.BasePermission):',
+    '    def has_object_permission(self, request, view, obj):',
+    '        return obj.owner == request.user'
+  ),
+  'app/views.py': L(
+    'from django.shortcuts import get_object_or_404',
+    'from rest_framework.response import Response',
+    'from rest_framework.views import APIView',
+    'from .models import Order',
+    'from .permissions import IsOwner',
+    '',
+    'class OrderDetail(APIView):',
+    '    permission_classes = [IsOwner]',
+    '',
+    '    def get(self, request, pk):',
+    ...body.map((l) => '        ' + l)
+  )
+});
+
+test('Django: get_object_or_404 by pk with an object permission that is never called raises AUTH-003', async () => {
+  const r = await scan(orderDetail(
+    'order = get_object_or_404(Order, pk=pk)',
+    "return Response({'id': order.id})"
+  ));
+  assert.equal(count(r, 'AUTH-003'), 1);
+});
+
+test('Django: get_object_or_404 scoped to the owner does not raise AUTH-003', async () => {
+  const r = await scan(orderDetail(
+    'order = get_object_or_404(Order, pk=pk, owner=request.user)',
+    "return Response({'id': order.id})"
+  ));
+  assert.equal(count(r, 'AUTH-003'), 0);
+});
+
+test('Django: an owner check after get_object_or_404 does not raise AUTH-003', async () => {
+  const r = await scan(orderDetail(
+    'order = get_object_or_404(Order, pk=pk)',
+    'if order.owner != request.user:',
+    '    raise PermissionDenied',
+    "return Response({'id': order.id})"
+  ));
+  assert.equal(count(r, 'AUTH-003'), 0);
+});
+
+test('Django: get_object_or_404 scoped by user= or created_by=, or via self.queryset, does not raise AUTH-003', async () => {
+  for (const scope of ['user=request.user', 'created_by=request.user']) {
+    const r = await scan(orderDetail(
+      `order = get_object_or_404(Order, pk=pk, ${scope})`,
+      "return Response({'id': order.id})"
+    ));
+    assert.equal(count(r, 'AUTH-003'), 0, scope);
+  }
+  const r = await scan(orderDetail(
+    'order = get_object_or_404(self.queryset, pk=pk)',
+    "return Response({'id': order.id})"
+  ));
+  assert.equal(count(r, 'AUTH-003'), 0);
+});
+
+
+
+  const dispatchView = (...body) => ({
+  'manage.py': '',
+  'app/urls.py': L(
+    'from django.urls import path',
+    'from . import views',
+    "urlpatterns = [path('orders/', views.OrderCreate.as_view())]"
+  ),
+  'app/views.py': L(
+    'from django.contrib.auth.mixins import LoginRequiredMixin',
+    'from django.http import HttpResponse',
+    'from django.views import View',
+    'from .models import Order',
+    '',
+    'class OrderCreate(LoginRequiredMixin, View):',
+    '    def dispatch(self, request, *args, **kwargs):',
+    ...body.map(l => '        ' + l),
+    '',
+    '    def post(self, request):',
+    "        return HttpResponse('ok')"
+  )
+});
+
+test('Django: a write in dispatch() before super().dispatch() is not protected', async () => {
+  const r = await scan(dispatchView(
+    "Order.objects.create(note='draft')",
+    'return super().dispatch(request, *args, **kwargs)'
+  ));
+  assert.notEqual(route(r, '/orders/', 'POST').auth, 'protected');
+});
+
+test('Django: harmless work in dispatch() before super().dispatch() stays protected', async () => {
+  for (const first of ['self.started = time.monotonic()', "logger.info('orders')"]) {
+    const r = await scan(dispatchView(first, 'return super().dispatch(request, *args, **kwargs)'));
+    assert.equal(route(r, '/orders/', 'POST').auth, 'protected', first);
+  }
+});
+
+test('Django: a write in dispatch() after an auth check stays protected', async () => {
+  const r = await scan(dispatchView(
+    'if not request.user.is_authenticated:',
+    '    return self.handle_no_permission()',
+    "Order.objects.create(note='draft')",
+    'return super().dispatch(request, *args, **kwargs)'
+  ));
+  assert.equal(route(r, '/orders/', 'POST').auth, 'protected');
+});
+
+test('Django: a write in dispatch() for a signed-in user only, or to kwargs, stays protected', async () => {
+  for (const first of [
+    ['if request.user.is_authenticated:', '    Visit.objects.create(user=request.user)'],
+    ['if request.user.is_authenticated and self.track:', '    Visit.objects.create(user=request.user)'],
+    ["kwargs.update({'tenant': 1})"],
+  ]) {
+    const r = await scan(dispatchView(...first, 'return super().dispatch(request, *args, **kwargs)'));
+    assert.equal(route(r, '/orders/', 'POST').auth, 'protected', first.join(' '));
+  }
+});
+
+test('Django: a conditional write in dispatch() before super().dispatch() is not protected', async () => {
+  for (const first of [
+    ['if request.GET:', "    Order.objects.create(note='draft')"],
+    ['if request.user.is_authenticated or self.track:', "    Order.objects.create(note='draft')"],
+    ['if request.user.is_authenticated:', '    pass', "Order.objects.create(note='draft')"],
+    ['if not request.user.is_authenticated:', "    Order.objects.create(note='draft')", '    return self.handle_no_permission()'],
+    ['if not request.user.is_authenticated:', '    self.guest = True', "Order.objects.create(note='draft')"],
+  ]) {
+    const r = await scan(dispatchView(...first, 'return super().dispatch(request, *args, **kwargs)'));
+    assert.notEqual(route(r, '/orders/', 'POST').auth, 'protected', first.join(' '));
+  }
+});
+
+test('Django: a write in an APIView dispatch() before super().dispatch() is not protected', async () => {
+  const files = dispatchView("Order.objects.create(note='draft')", 'return super().dispatch(request, *args, **kwargs)');
+  files['app/views.py'] = files['app/views.py']
+    .replace('from django.views import View', 'from rest_framework.permissions import IsAuthenticated\nfrom rest_framework.views import APIView')
+    .replace('(LoginRequiredMixin, View):', '(APIView):\n    permission_classes = [IsAuthenticated]');
+  const r = await scan(files);
+  assert.equal(route(r, '/orders/', 'POST').auth, 'unknown');
 });
