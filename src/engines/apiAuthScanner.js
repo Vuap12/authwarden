@@ -2115,8 +2115,7 @@ export function scanApiAuth(file, ctx = {}) {
     // (const data = { ...order }) it is the object itself.
     const nameRe = (ns) => new RegExp(`(?:(?<=(?<![\\w$.])\\.\\.\\.)|(?<![\\w$.]))(?:${[...ns].map(n => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`);
     let varRe = names.size ? nameRe(names) : null;
-    // Django: an owner field is in the lookup itself, get_object_or_404(Order, pk=pk, user=request.user
-)
+    // Django: an owner field is in the lookup itself, get_object_or_404(Order, pk=pk, user=request.user)
     // or a queryset already filtered that way. Read from the skeleton statement only.
     if (/\b\w+\s*=\s*request\.user\b/.test(skel.slice(i, end + 1).join('\n'))) return { ok: true };
     for (let k = 0; k < after.length; k++) {
