@@ -1092,13 +1092,15 @@ test('AUTH-003 does not fire when the owner is in the query', async () => {
 });
 
 test('AUTH-003 does not fire when the owner is checked after the lookup', async () => {
-  for (const guard of [
-    'self.check_object_permissions(request, order)',
-    'if order.owner != request.user: raise PermissionDenied',
+  for (const lookup of ['Order.objects.get(pk=pk)', 'get_object_or_404(Order, pk=pk)']) {
+    for (const check of [
+    ['self.check_object_permissions(request, order)'],
+    ['if order.owner != request.user:', '    raise PermissionDenied'],
     'if request.user != order.owner: raise PermissionDenied'
   ]) {
-    const r = await scan(orderDetail('order = get_object_or_404(Order, pk=pk)', guard));
-    assert.equal(count(r, 'AUTH-003'), 0, guard);
+      const r = await scan(orderDetail(`order = ${lookup}`, ...check));
+      assert.equal(count(r, 'AUTH-003'), 0, `${lookup} then ${check[0]}`);
+    }
   }
 });
 
