@@ -1116,7 +1116,10 @@ test('Django: get_object_or_404 scoped by user= or created_by=, or via self.quer
 test('AUTH-003 still fires when the owner guard does not reject', async () => {
   for (const check of [
     ['if order.owner != request.user:', "    logger.warning('x')"],
-    ['if order.owner != request.user and settings.STRICT:', '    raise PermissionDenied']
+    ['if order.owner != request.user and settings.STRICT:', '    raise PermissionDenied'],
+    ['if settings.STRICT and order.owner != request.user:', '    raise PermissionDenied'],
+    ['if (order.owner != request.user or order.locked) and settings.STRICT:', '    raise PermissionDenied'],
+    ['if order.owner != request.user:', '    if settings.STRICT:', '        raise PermissionDenied']
   ]) {
     const r = await scan(orderDetail('order = Order.objects.get(pk=pk)', ...check));
     assert.equal(count(r, 'AUTH-003'), 1, check.join(' '));
@@ -1129,7 +1132,10 @@ test('AUTH-003 does not fire for a nested owner or a staff/superuser exception',
     ['if order.shop.owner != request.user:', '    raise PermissionDenied'],
     ['if order.owner != request.user and not request.user.is_staff:', '    raise PermissionDenied'],
     ['if order.owner != request.user and not request.user.is_superuser: raise PermissionDenied'],
-    ['if order.owner != request.user:', "    logger.warning('x')", '    raise PermissionDenied']
+    ['if order.owner != request.user:', "    logger.warning('x')", '    raise PermissionDenied'],
+    ['if not request.user.is_staff and order.owner != request.user:', '    raise PermissionDenied'],
+    ['if not order.active or order.owner != request.user:', '    raise PermissionDenied'],
+    ['if order.owner != request.user:', '    raise PermissionDenied(', "        'no'", '    )']
   ]) {
     const r = await scan(orderDetail('order = Order.objects.get(pk=pk)', ...check));
     assert.equal(count(r, 'AUTH-003'), 0, check.join(' '));
