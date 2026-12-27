@@ -2127,9 +2127,20 @@ export function scanApiAuth(file, ctx = {}) {
       // the lookup, on another object, or without a reject is not an owner check.
       const ns = [...names].map(esc).join('|');
       if (new RegExp(`\\bcheck_object_permissions\\s*\\(\\s*request\\s*,\\s*(?:${ns})\\s*\\)`).test(raw)) return { ok: true };
-      if (new RegExp(`\\bif\\b[^:]*\\b(?:${ns})\\s*\\.\\s*\\w+\\s*(?:!=|is\\s+not)\\s*request\\.user\\b|\\bif\\b[^:]*\\brequest\\.user\\s*(?:!=|is\\s+not)\\s*(?:${ns})\\s*\\.\\s*\\w+`).test(raw)) {
-        const tail = [raw.slice(raw.indexOf(':') + 1), ...(skel.slice(end + 2 + k, end + 4 + k))].join('\n');
-        if (/\b(?:raise|return)\b/.test(tail)) return { ok: true };
+      const guard = raw.match(new RegExp(`\\bif\\b[^:]*?(?:\\b(?:${ns})(?:\\s*\\.\\s*\\w+)+\\s*(?:!=|is\\s+not)\\s*request\\.user\\b(?:\\s*\\.\\s*(?:id|pk))?|\\brequest\\.user\\s*(?:!=|is\\s+not)\\s*(?:${ns})(?:\\s*\\.\\s*\\w+)+)([^:]*):(.*)$`));
+      if (guard && /^\\s*\\)?\\s*(?:and\\s+not\\s+request\\.user\\.(?:is_staff|is_superuser)\\s*)*$/.test(guard[1])) {
+        // Only the indented branch counts: a log line inside it, or a return after it,
+        // does not reject. The branch's last statement must be the raise/return.
+        const indent = (raw.match(/^\\s*/) || [''])[0].length;
+        const body = guard[2].trim() ? [guard[2]] : [];
+        for (let n = end + 2 + k; !guard[2].trim() && n < end + 1 + after.length; n++) {
+          const next = skel[n] || '';
+          if (!next.trim()) continue;
+          if ((next.match(/^\\s*/) || [''])[0].length <= indent) break;
+          body.push(next);
+        }
+        const last = (body[body.length - 1] || '').split(';').map(s => s.trim()).filter(Boolean).pop() || '';
+        if (/^(?:raise|return)\\b/.test(last)) return { ok: true };
       }
       for (const stmt of raw.split(';')) {
         const assign = stmt.match(/^\s*(?:(?:const|let|var|val)\s+|[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*|\{[^}=]*\}|\[[^\]=]*\])\s*(?::[^=]+)?=(?![=>])(.*)$/);
