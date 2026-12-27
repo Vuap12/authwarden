@@ -421,9 +421,16 @@ export function scanDjango(files, ctx = {}) {
     // A simple statement that changes nothing on the server: every call in it
     // is a flash message, a log line or a URL/text helper. Any other call may
     // do the work of the view, so it does not qualify.
+    const plain = plainCollections(bodySkel);
     const harmless = (text) => !/^\s*(?:if|elif|else|for|while|with|try|except|finally|match|async|def|class)\b/.test(text) &&
       !/\b(?:return|raise|yield|lambda)\b/.test(text) && !/[)\]]\s*\(/.test(text) &&
-      [...text.matchAll(/([\w.]+)\s*\(/g)].every(m => HARMLESS_CALLS.test(m[1]));
+      [...text.matchAll(/([\w.]+)\s*\(/g)].every(m => HARMLESS_CALLS.test(m[1]) ||
+        // A collection operation on a name that is a plain local collection
+        // (`seen = set()`, then `seen.add(1)` in the branch). The same call
+        // on any other receiver (`cart.add(1)`) may write, so it is not
+        // harmless.
+        (/^(\w+)\.(?:add|append|extend|insert|remove|discard|clear|pop|setdefault|update|set)$/.test(m[1]) &&
+          plain.has(m[1].split('.')[0])));
     // The exit a branch always takes, or null: only harmless statements may
     // run before it (`messages.error(...)`, then `return redirect(...)`).
     const branchExit = (branchLines) => {
@@ -473,7 +480,7 @@ export function scanDjango(files, ctx = {}) {
         if (/\b(?:return|raise)\b/.test(lines[j]) &&
             !safeExit(statementAt(lines, j).text)) { earlyExit = true; break; }
       }
-      if (hasWrite(before) || earlyExit) continue;
+      if (hasWrite(before, bodySkel) || earlyExit) continue;
       const branchLines = cond[2] ? [cond[2]] : [];
       for (let j = i + 1; j < lines.length && (!lines[j].trim() || indentOf(lines[j]) > bodyIndent); j++) {
         branchLines.push(lines[j]);
@@ -515,42 +522,39 @@ export function scanDjango(files, ctx = {}) {
           /^\s*if\s+(?:not\s+(?:self\.)?request\.user\.is_authenticated|(?:self\.)?request\.user\.is_anonymous)\s*:\s*$/.test(lines[i])) {
         const block = lines.slice(i + 1, blockEnd(i)).filter(l => l.trim());
         const last = block.filter(l => indentOf(l) === indentOf(block[0])).at(-1) || '';
-        if (/^\s*(?:return|raise)\b/.test(last)) return hasWrite(block.join('\n'));
+        if (/^\s*(?:return|raise)\b/.test(last)) return hasWrite(block.join('\n'), dispatchBody);
       }
-      if (hasWrite(lines[i].replace(/\bkwargs\.update\s*\(/g, ''))) return true;
+      if (hasWrite(lines[i].replace(/\bkwargs\.update\s*\(/g, ''), dispatchBody)) return true;
     }
     return false;
   };
 
   const SUPER_DISPATCH = /\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/g;
-  // True when the text contains a call that changes something on the server.
-  // ORM writes count on any receiver (`Post.objects.create(...)`,
-  // `post.save()`, a queryset `.update(...)`). The collection verbs
-  // add/remove/clear/set are also plain set/list operations, so they only
-  // count on an attribute receiver (`post.tags.add(...)`, a related
-  // manager) or a variable assigned from one (`tags = post.tags`); on a
-  // plain local (`seen = set(); seen.add(1)`) or an unknown bare name they
-  // do not. A dict `.update(...)` on a plain local is likewise not a write.
-  const hasWrite = (text) => {
-    if (/\bsend_mail\s*\(/.test(text)) return true;
+  // Names that are plain local collections in a function body: assigned
+  // exactly once in the whole body, to set()/list()/dict() or a []/{...}
+  // literal. A name assigned again (`posts = []`, then
+  // `posts = Post.objects.all()`) or assigned from anything else
+  // (`cart = Cart(request)`, `tags = get_tags(1)`) is not one, so a
+  // collection call on it may be a real write.
+  const plainCollections = (body) => {
+    const counts = new Map();
     const plain = new Set();
-    const orm = new Set();
-    for (const m of text.matchAll(/^\s*([\w.]+)\s*=\s*(.+)$/gm)) {
-      const rhs = m[2].trim();
-      if (/^(?:set|list|dict|frozenset)\s*\(/.test(rhs) || /^[[{]/.test(rhs)) plain.add(m[1]);
-      else if (/^[\w.]+\.[\w.]+$/.test(rhs) || /\.objects\b/.test(rhs)) orm.add(m[1]);
+    for (const m of body.matchAll(/^\s*(\w+)\s*(\+?=)(?!=)\s*(.+)$/gm)) {
+      counts.set(m[1], (counts.get(m[1]) || 0) + 1);
+      if (m[2] === '=' && /^(?:set|list|dict)\s*\(|^[[{]/.test(m[3].trim())) plain.add(m[1]);
     }
-    const strong = new Set(['create', 'save', 'delete', 'bulk_create', 'bulk_update',
-      'get_or_create', 'update_or_create']);
-    for (const m of text.matchAll(/([\w.]+)\.(create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear|set)\s*\(/g)) {
-      const [, receiver, method] = m;
-      if (plain.has(receiver)) continue;
-      if (strong.has(method)) return true;
-      if (method === 'update') return true;
-      if (receiver.includes('.') || orm.has(receiver)) return true;
-    }
-    // A chained queryset call: `Post.objects.filter(...).update(...)`.
-    return /\)\s*\.(?:update|delete|create|save|bulk_create|bulk_update|get_or_create|update_or_create)\s*\(/.test(text);
+    return new Set([...plain].filter(name => counts.get(name) === 1));
+  };
+  // Calls that change something on the server. The collection verbs are
+  // also plain set/list/dict operations, so a call on a plain local
+  // collection (`seen = set(); seen.add(1)`) is skipped; on any other
+  // receiver it counts, recognised or not.
+  const WRITES = /\.(?:create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear|set)\s*\(|\bsend_mail\s*\(/;
+  const hasWrite = (text, body = text) => {
+    const plain = plainCollections(body);
+    const rest = text.replace(/(\w+)\.(?:add|remove|clear|set|update)\s*\(/g,
+      (call, name) => plain.has(name) ? '' : call);
+    return WRITES.test(rest);
   };
   // Calls that may run for an anonymous caller before the branch rejects.
   const HARMLESS_CALLS = new RegExp('^(?:' + [
@@ -559,9 +563,7 @@ export function scanDjango(files, ctx = {}) {
     'print', 'str', 'len', 'dict', '_', 'gettext', 'gettext_lazy', '\\.format',
     'reverse', 'reverse_lazy', 'urlencode', 'quote', '(?:urllib\\.)?parse\\.(?:urlencode|quote)',
     '(?:self\\.)?request\\.(?:get_full_path|build_absolute_uri|get_host)',
-    '(?:self\\.)?request\\.(?:GET|POST|META|COOKIES|headers|session)\\.get',
-    // A plain collection operation on a bare local (`seen.add(1)`).
-    '\\w+\\.(?:add|append|extend|insert|remove|discard|clear|pop|setdefault)'
+    '(?:self\\.)?request\\.(?:GET|POST|META|COOKIES|headers|session)\\.get'
   ].join('|') + ')$');
   const GUARD_DECORATORS = new Set(['login_required', 'permission_required', 'staff_member_required']);
   // Decorators known not to guard: Django's CSRF/cache/method/header helpers,

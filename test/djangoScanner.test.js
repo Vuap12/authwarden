@@ -1288,3 +1288,87 @@ test('Django: a plain collection in dispatch() is not a write, a related manager
   ));
   assert.notEqual(route(related, '/orders/', 'POST').auth, 'protected');
 });
+
+test('Django: a write through an unrecognised receiver is still a write', async () => {
+  const r = await scan({
+    'app/views.py': L(
+      'from django.http import JsonResponse',
+      'from django.shortcuts import redirect',
+      '',
+      'def cart_add(request):',
+      '    cart = Cart(request)',
+      '    cart.add(1)',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def helper_tags(request):',
+      '    tags = get_tags(1)',
+      '    tags.add(1)',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def listed_save(request):',
+      '    posts = list(Post.objects.all())',
+      '    posts[0].save()',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def reassigned_update(request):',
+      '    posts = []',
+      '    posts = Post.objects.all()',
+      "    posts.update(title='x')",
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def multiline_create(request):',
+      '    (Post.objects',
+      "        .create(title='x'))",
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def cart_add_in_branch(request):',
+      '    cart = Cart(request)',
+      '    if not request.user.is_authenticated:',
+      '        cart.add(1)',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def tags_set(request, post):',
+      '    post.tags.set([1])',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})'
+    ),
+    'app/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      "    path('cart-add/', views.cart_add),",
+      "    path('helper-tags/', views.helper_tags),",
+      "    path('listed-save/', views.listed_save),",
+      "    path('reassigned-update/', views.reassigned_update),",
+      "    path('multiline-create/', views.multiline_create),",
+      "    path('cart-add-in-branch/', views.cart_add_in_branch),",
+      "    path('tags-set/', views.tags_set),",
+      ']'
+    )
+  });
+  for (const p of ['cart-add', 'helper-tags', 'listed-save', 'reassigned-update',
+    'multiline-create', 'cart-add-in-branch', 'tags-set']) {
+    assert.equal(route(r, `/${p}/`)?.auth, 'unprotected', p);
+  }
+});
+
+test('Django: a related manager assigned in dispatch() is a write before super()', async () => {
+  const r = await scan(dispatchView(
+    'tags = self.order.tags',
+    'tags.add(1)',
+    'return super().dispatch(request, *args, **kwargs)'
+  ));
+  assert.notEqual(route(r, '/orders/', 'POST').auth, 'protected');
+});
