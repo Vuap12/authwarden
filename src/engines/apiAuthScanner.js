@@ -1180,7 +1180,9 @@ export function scanApiAuth(file, ctx = {}) {
         })()
         : [pyMatch[2].toUpperCase()];
       const method = methods[0];
-      const routePath = (((include?.prefix) || '') + (routerInfo?.prefix || '') + pathMatch[1]) || '/';
+      // Flask: url_prefix given at register_blueprint() replaces the one given to Blueprint()
+      const declaredPrefix = flask && include?.ownPrefix != null ? '' : routerInfo?.prefix || '';
+      const routePath = (((include?.prefix) || '') + declaredPrefix + pathMatch[1]) || '/';
       const lineNo = lineOf(code, pyMatch.index);
 
       // Only the decorator arguments and the function parameters can declare a dependency

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Flask: a `url_prefix` given at `register_blueprint()` is applied when the blueprint is declared in the same file or imported under an alias (`from .auth import auth as auth_blueprint`), and it replaces the prefix given to `Blueprint()`, as Flask does. Routes were listed as `/login` instead of `/auth/login`. (Closes #1.)
 - Django: a missed finding. A class-based view whose `dispatch()` writes before it calls `super().dispatch()` was labelled `protected`, although the auth mixins and the DRF permission checks run only after that write. The route is now `unknown` and its finding has LOW confidence. A write that only a signed-in user reaches still counts as protected: inside `if request.user.is_authenticated:`, or after a branch that returns or raises for anonymous callers. (Contributed by ysfce in #46, closes #44.)
 
 ## 1.19.0

@@ -87,6 +87,46 @@ test('Flask: @app.route with methods yields one route per method', async () => {
   assert.ok(count(r, 'AUTH-001') >= 1);
 });
 
+test('Flask: url_prefix given at register_blueprint() is part of the path', async () => {
+  const auth = name => L(
+    'from flask import Blueprint',
+    `${name} = Blueprint('auth', __name__)`,
+    `@${name}.route('/login')`,
+    'def login():',
+    "    return 'x'");
+  const main = (...lines) => L('from flask import Flask', ...lines);
+
+  // declared and registered in the same file
+  const same = await scan({ 'app.py': main('app = Flask(__name__)', auth('auth_bp'), "app.register_blueprint(auth_bp, url_prefix='/auth')") });
+  assert.deepEqual(same.routes.map(r => r.path), ['/auth/login']);
+
+  // imported under the name used in its own module
+  const imported = await scan({
+    'main.py': main('from auth import auth_bp', 'app = Flask(__name__)', "app.register_blueprint(auth_bp, url_prefix='/auth')"),
+    'auth.py': auth('auth_bp') });
+  assert.deepEqual(imported.routes.map(r => r.path), ['/auth/login']);
+
+  // imported under an alias, from a variable whose name does not say "blueprint"
+  const aliased = await scan({
+    'app/__init__.py': main('from .auth import auth as auth_blueprint', 'app = Flask(__name__)', "app.register_blueprint(auth_blueprint, url_prefix='/auth')"),
+    'app/auth.py': auth('auth') });
+  assert.deepEqual(aliased.routes.map(r => r.path), ['/auth/login']);
+});
+
+test('Flask: url_prefix given at register_blueprint() replaces the one of the Blueprint', async () => {
+  const blueprint = L(
+    'from flask import Blueprint',
+    "auth_bp = Blueprint('auth', __name__, url_prefix='/old')",
+    "@auth_bp.route('/login')",
+    'def login():',
+    "    return 'x'");
+  const registered = async args => (await scan({
+    'main.py': L('from flask import Flask', 'from auth import auth_bp', 'app = Flask(__name__)', `app.register_blueprint(${args})`),
+    'auth.py': blueprint })).routes.map(r => r.path);
+  assert.deepEqual(await registered("auth_bp, url_prefix='/auth'"), ['/auth/login']);
+  assert.deepEqual(await registered('auth_bp'), ['/old/login']);
+});
+
 test('Flask: @login_required under @app.route protects the route', async () => {
   const r = await scan({ 'app.py': L(
     'from flask import Flask',

@@ -1207,7 +1207,17 @@ function collectPyIncludes(files, extraAuth) {
       if (dot !== -1 && modules.has(first.slice(0, dot))) { local = first.slice(0, dot); routerVar = first.slice(dot + 1); }
       else if (importedNames.has(first)) routerVar = importedNames.get(first);
       const dotted = modules.get(local);
-      const target = dotted ? resolvePyModule(pyRels, dotted, rel(file)) : null;
+      let target = dotted ? resolvePyModule(pyRels, dotted, rel(file)) : null;
+      if (!target && dotted) {
+        // from .auth import auth as auth_blueprint -> no auth/auth.py, so auth is a variable of the auth module
+        const cut = dotted.lastIndexOf('.');
+        target = resolvePyModule(pyRels, dotted.slice(0, cut) || '.', rel(file));
+        routerVar = dotted.slice(cut + 1);
+      } else if (!dotted && new RegExp(`\\b${first.replace(/\W/g, '\\$&')}\\s*=\\s*(?:APIRouter|Blueprint)\\s*\\(`).test(skeleton)) {
+        // declared and registered in the same file
+        target = rel(file);
+        routerVar = first;
+      }
       if (!target) continue;
       const deps = (() => {
         const d = /\bdependencies\s*=\s*\[/.exec(argsSkel);
@@ -1244,7 +1254,7 @@ function collectPyIncludes(files, extraAuth) {
     const own = same ? list[0].prefix : null;
     const prefix = same ? ((parent?.prefix || '') + (own || '')) || null : null;
     const ownGuard = list.every(x => x.guarded);
-    const value = { guarded: ownGuard || Boolean(parent?.guarded), prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
+    const value = { ownPrefix: own, guarded: ownGuard || Boolean(parent?.guarded), prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
     out.set(key, value);
     return value;
   };
