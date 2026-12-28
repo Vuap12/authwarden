@@ -53,6 +53,31 @@ CMD ["./app"]
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
+test('an explicit USER root or USER 0 still counts as running as root', () => {
+  const scan = (content) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-test-rootuser-'));
+    try {
+      const dockerfile = path.join(tmpDir, 'Dockerfile');
+      fs.writeFileSync(dockerfile, content);
+      return scanIaC({ path: dockerfile, relative: 'Dockerfile', name: 'Dockerfile', ext: '' });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  };
+
+  for (const user of ['root', '0', 'root:root', '0:0']) {
+    const findings = scan(`FROM node:20-alpine\nUSER ${user}\nCMD ["node", "server.js"]\n`);
+    const rootFinding = findings.find(f => f.ruleId === 'IAC-001');
+    assert.ok(rootFinding, `Expected IAC-001 for USER ${user}`);
+    assert.equal(rootFinding.line, 2);
+  }
+
+  // The last USER of the final stage wins, in both directions
+  assert.ok(scan('FROM node:20\nUSER app\nUSER root\n').some(f => f.ruleId === 'IAC-001'));
+  assert.ok(!scan('FROM node:20\nUSER root\nUSER app\n').some(f => f.ruleId === 'IAC-001'));
+  assert.ok(!scan('FROM node:20\nUSER 10001\n').some(f => f.ruleId === 'IAC-001'));
+});
+
 test('flags Docker socket mount in docker-compose.yml', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-test-'));
   const composeFile = path.join(tmpDir, 'docker-compose.yml');
