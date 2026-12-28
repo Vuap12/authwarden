@@ -1372,3 +1372,36 @@ test('Django: a related manager assigned in dispatch() is a write before super()
   ));
   assert.notEqual(route(r, '/orders/', 'POST').auth, 'protected');
 });
+
+test('Django: a plain local does not hide a write on a manager with the same name', async () => {
+  const writes = {
+    'same-attribute': ['tags = []', 'post.tags.add(*tags)'],
+    'set-from-list': ['tags = [1]', 'post.tags.set(tags)'],
+    'indexed-literal': ['tags = [post.tags][0]', 'tags.add(1)'],
+    'ternary': ['tags = [] if pk else post.tags', 'tags.add(1)'],
+    'for-target': ['tags = []', 'for tags in tag_sets():', '    tags.clear()'],
+    'tuple': ['tags = []', 'tags, n = post.tags, 1', 'tags.add(1)'],
+    'with-as': ['tags = []', 'with open_tags() as tags:', '    tags.add(1)'],
+    'walrus': ['tags = []', 'if (tags := post.tags):', '    tags.add(1)'],
+    'annotated': ['tags = []', 'tags: object = post.tags', 'tags.add(1)']
+  };
+  const safe = {
+    'multiline-dict': ['data = {', "    'a': 1,", '}', "data.update({'b': 2})"],
+    'passed-on': ['tags = set()', 'tags.add(1)', 'log(tags=tags)']
+  };
+  const all = Object.entries({ ...writes, ...safe });
+  const r = await scan({
+    'app/views.py': L(
+      'from django.http import JsonResponse',
+      'from django.shortcuts import redirect',
+      ...all.flatMap(([, body], i) => ['', `def v${i}(request, post=None, pk=None):`, ...body.map(l => `    ${l}`),
+        '    if not request.user.is_authenticated:', "        return redirect('login')", '    return JsonResponse({})'])
+    ),
+    'app/urls.py': L('from django.urls import path', 'from . import views', 'urlpatterns = [',
+      ...all.map(([name], i) => `    path('${name}/', views.v${i}),`), ']')
+  });
+  for (const name of Object.keys(writes)) assert.equal(route(r, `/${name}/`)?.auth, 'unprotected', name);
+  for (const name of Object.keys(safe)) assert.equal(route(r, `/${name}/`)?.auth, 'protected', name);
+  const dispatch = await scan(dispatchView('tags = []', 'self.order.tags.add(*tags)', 'return super().dispatch(request, *args, **kwargs)'));
+  assert.notEqual(route(dispatch, '/orders/', 'POST').auth, 'protected');
+});

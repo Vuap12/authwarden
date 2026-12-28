@@ -530,29 +530,32 @@ export function scanDjango(files, ctx = {}) {
   };
 
   const SUPER_DISPATCH = /\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/g;
-  // Names that are plain local collections in a function body: assigned
-  // exactly once in the whole body, to set()/list()/dict() or a []/{...}
-  // literal. A name assigned again (`posts = []`, then
-  // `posts = Post.objects.all()`) or assigned from anything else
-  // (`cart = Cart(request)`, `tags = get_tags(1)`) is not one, so a
-  // collection call on it may be a real write.
+  // Names that are plain local collections in a function body: the whole value
+  // is set()/list()/dict() or a []/{...} literal, and nothing else in the body
+  // binds the name. After `posts = Post.objects.all()`, `tags, n = post.tags, 1`,
+  // `for tags in ...`, `with ... as tags` or `tags := ...`, and for a value like
+  // `[post.tags][0]` or `[] if new else post.tags`, a collection call on the
+  // name may be a real write.
   const plainCollections = (body) => {
-    const counts = new Map();
     const plain = new Set();
-    for (const m of body.matchAll(/^\s*(\w+)\s*(\+?=)(?!=)\s*(.+)$/gm)) {
-      counts.set(m[1], (counts.get(m[1]) || 0) + 1);
-      if (m[2] === '=' && /^(?:set|list|dict)\s*\(|^[[{]/.test(m[3].trim())) plain.add(m[1]);
+    for (const m of body.matchAll(/^[ \t]*(\w+)[ \t]*=(?!=)[ \t]*(?=(?:set|list|dict)\s*\(|[[{])/gm)) {
+      const [, close] = balancedRange(body, m.index + m[0].length + body.slice(m.index + m[0].length).search(/[([{]/), body.length);
+      if (!/^[ \t]*(?:;|\r?\n|$)/.test(body.slice(close + 1))) continue;
+      const name = `(?<![\\w.])${m[1]}\\b`;
+      const bindings = body.match(new RegExp(`(?:^|;)[^=([{;\\n]*${name}[^=([{;\\n]*=(?!=)|\\bfor\\b[^:\\n]*?${name}[^:\\n]*?\\bin\\b|\\bas\\s+${name}|${name}\\s*:=`, 'gm')) || [];
+      if (bindings.length === 1) plain.add(m[1]);
     }
-    return new Set([...plain].filter(name => counts.get(name) === 1));
+    return plain;
   };
   // Calls that change something on the server. The collection verbs are
   // also plain set/list/dict operations, so a call on a plain local
   // collection (`seen = set(); seen.add(1)`) is skipped; on any other
-  // receiver it counts, recognised or not.
+  // receiver it counts, recognised or not. `post.tags.add(*tags)` is a call on
+  // `post.tags`, not on the local `tags`.
   const WRITES = /\.(?:create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear|set)\s*\(|\bsend_mail\s*\(/;
   const hasWrite = (text, body = text) => {
     const plain = plainCollections(body);
-    const rest = text.replace(/(\w+)\.(?:add|remove|clear|set|update)\s*\(/g,
+    const rest = text.replace(/(?<![\w.])(\w+)\.(?:add|remove|clear|set|update)\s*\(/g,
       (call, name) => plain.has(name) ? '' : call);
     return WRITES.test(rest);
   };
