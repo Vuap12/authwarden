@@ -96,3 +96,23 @@ test('calculates Shannon entropy and detects high-entropy generic secret (SEC-01
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+test('SEC-007 detects rediss:// and password-only redis:// credentials, redacted', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-test-sec007-'));
+  const envFile = path.join(tmpDir, '.env');
+  const tlsUri = ['rediss:', '', 'default:s3cr3t-value@cache.corp.internal:6380'].join('/');
+  const passwordOnlyUri = ['redis:', '', ':hunter2-value@cache.corp.internal:6379'].join('/');
+  const placeholderUri = ['redis:', '', ':${REDIS_PASSWORD}@cache.corp.internal:6379'].join('/');
+  const bareUri = ['rediss:', '', 'cache.corp.internal:6380'].join('/');
+  fs.writeFileSync(envFile, `REDIS_TLS_URL=${tlsUri}\nREDIS_URL=${passwordOnlyUri}\nREDIS_TEMPLATE=${placeholderUri}\nREDIS_BARE=${bareUri}\n`);
+
+  const findings = scanSecrets({ path: envFile, relative: '.env', name: '.env', ext: '' })
+    .filter(f => f.ruleId === 'SEC-007');
+  assert.deepEqual(findings.map(f => f.line), [1, 2]);
+  assert.ok(!findings[0].snippet.includes('s3cr3t-value'), findings[0].snippet);
+  assert.ok(findings[0].snippet.includes('***@cache.corp.internal'), findings[0].snippet);
+  assert.ok(!findings[1].snippet.includes('hunter2-value'), findings[1].snippet);
+  assert.ok(findings[1].snippet.includes('***@cache.corp.internal'), findings[1].snippet);
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
