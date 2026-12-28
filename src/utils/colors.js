@@ -3,9 +3,9 @@
  * Respects NO_COLOR env variable and non-interactive TTY environments.
  */
 
-/** NO_COLOR wins; FORCE_COLOR=0 / false turns colour off, any other value turns it on; otherwise a TTY decides. */
+/** NO_COLOR wins by being set at all, even to an empty string (https://no-color.org); FORCE_COLOR=0 / false turns colour off, any other value turns it on; otherwise a TTY decides. */
 export function colorEnabled(env = process.env, isTTY = process.stdout.isTTY) {
-  if (env.NO_COLOR) return false;
+  if (env.NO_COLOR !== undefined) return false;
   const force = env.FORCE_COLOR;
   if (force !== undefined && force !== '') return force !== '0' && force.toLowerCase() !== 'false';
   return Boolean(isTTY);
