@@ -57,3 +57,29 @@ test('respects root .gitignore patterns and default ignored files (.DS_Store, re
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+test('a leading slash anchors a .gitignore pattern to the root, so nested namesakes are still scanned', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-fw-anchored-'));
+  fs.mkdirSync(path.join(tmpDir, 'src', 'anchored_build'), { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, 'anchored_build'));
+  fs.writeFileSync(path.join(tmpDir, '.gitignore'), '/root-only.js\n/*.secret.js\n/anchored_build/\nanywhere.js\n');
+  for (const rel of [
+    'root-only.js', 'my.secret.js', 'anywhere.js',
+    path.join('anchored_build', 'bundle.js'),
+    path.join('src', 'root-only.js'),
+    path.join('src', 'my.secret.js'),
+    path.join('src', 'anywhere.js'),
+    path.join('src', 'anchored_build', 'bundle.js')
+  ]) {
+    fs.writeFileSync(path.join(tmpDir, rel), 'code');
+  }
+
+  const rels = walkDirectory(tmpDir).map(f => f.relative.replace(/\\/g, '/')).sort();
+  assert.deepEqual(rels, [
+    'src/anchored_build/bundle.js',
+    'src/my.secret.js',
+    'src/root-only.js'
+  ]);
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
