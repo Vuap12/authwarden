@@ -1041,6 +1041,107 @@ test('Django: a message or a log line before the redirect does not undo the chec
   }
 });
 
+const orderDetail = (...body) => ({
+  'manage.py': '',
+  'app/urls.py': L(
+    'from django.urls import path',
+    'from . import views',
+    "urlpatterns = [path('orders/<int:pk>/', views.OrderDetail.as_view())]"
+  ),
+  'app/views.py': L(
+    'from django.shortcuts import get_object_or_404',
+    'from rest_framework.exceptions import PermissionDenied',
+    'from rest_framework.permissions import BasePermission, IsAuthenticated',
+    'from rest_framework.response import Response',
+    'from rest_framework.views import APIView',
+    'from .models import Order',
+    '',
+    'class IsOwner(BasePermission):',
+    '    def has_object_permission(self, request, view, obj):',
+    '        return obj.owner == request.user',
+    '',
+    'class OrderDetail(APIView):',
+    '    permission_classes = [IsAuthenticated, IsOwner]',
+    '',
+    '    def get(self, request, pk):',
+    ...body.map(l => '        ' + l),
+    "        return Response({'id': order.id})"
+  )
+});
+
+test('AUTH-003 fires for an unscoped object lookup in a DRF view', async () => {
+  for (const lookup of [
+    'Order.objects.get(pk=pk)',
+    'get_object_or_404(Order, pk=pk)',
+    'get_object_or_404(Order.objects.all(), pk=pk)'
+  ]) {
+    const r = await scan(orderDetail(`order = ${lookup}`));
+    assert.equal(count(r, 'AUTH-003'), 1, lookup);
+  }
+});
+
+test('AUTH-003 does not fire when the owner is in the query', async () => {
+  for (const lookup of [
+    'Order.objects.get(pk=pk, owner=request.user)',
+    'get_object_or_404(Order, pk=pk, owner=request.user)',
+    'get_object_or_404(Order.objects.filter(owner=request.user), pk=pk)'
+  ]) {
+    const r = await scan(orderDetail(`order = ${lookup}`));
+    assert.equal(count(r, 'AUTH-003'), 0, lookup);
+  }
+});
+
+test('AUTH-003 does not fire when the owner is checked after the lookup', async () => {
+  for (const lookup of ['Order.objects.get(pk=pk)', 'get_object_or_404(Order, pk=pk)']) {
+    for (const check of [
+    ['self.check_object_permissions(request, order)'],
+    ['if order.owner != request.user:', '    raise PermissionDenied'],
+    ['if request.user != order.owner: raise PermissionDenied']
+  ]) {
+      const r = await scan(orderDetail(`order = ${lookup}`, ...check));
+      assert.equal(count(r, 'AUTH-003'), 0, `${lookup} then ${check[0]}`);
+    }
+  }
+});
+
+test('Django: get_object_or_404 scoped by user= or created_by=, or via self.queryset, does not raise AUTH-003', async () => {
+  for (const scope of ['user=request.user', 'created_by=request.user']) {
+    const r = await scan(orderDetail(`order = get_object_or_404(Order, pk=pk, ${scope})`));
+    assert.equal(count(r, 'AUTH-003'), 0, scope);
+  }
+  const r = await scan(orderDetail('order = get_object_or_404(self.queryset, pk=pk)'));
+  assert.equal(count(r, 'AUTH-003'), 0);
+});
+
+test('AUTH-003 still fires when the owner guard does not reject', async () => {
+  for (const check of [
+    ['if order.owner != request.user:', "    logger.warning('x')"],
+    ['if order.owner != request.user and settings.STRICT:', '    raise PermissionDenied'],
+    ['if settings.STRICT and order.owner != request.user:', '    raise PermissionDenied'],
+    ['if (order.owner != request.user or order.locked) and settings.STRICT:', '    raise PermissionDenied'],
+    ['if order.owner != request.user:', '    if settings.STRICT:', '        raise PermissionDenied']
+  ]) {
+    const r = await scan(orderDetail('order = Order.objects.get(pk=pk)', ...check));
+    assert.equal(count(r, 'AUTH-003'), 1, check.join(' '));
+  }
+});
+
+test('AUTH-003 does not fire for a nested owner or a staff/superuser exception', async () => {
+  for (const check of [
+    ['if order.shop.owner != request.user: raise PermissionDenied'],
+    ['if order.shop.owner != request.user:', '    raise PermissionDenied'],
+    ['if order.owner != request.user and not request.user.is_staff:', '    raise PermissionDenied'],
+    ['if order.owner != request.user and not request.user.is_superuser: raise PermissionDenied'],
+    ['if order.owner != request.user:', "    logger.warning('x')", '    raise PermissionDenied'],
+    ['if not request.user.is_staff and order.owner != request.user:', '    raise PermissionDenied'],
+    ['if not order.active or order.owner != request.user:', '    raise PermissionDenied'],
+    ['if order.owner != request.user:', '    raise PermissionDenied(', "        'no'", '    )']
+  ]) {
+    const r = await scan(orderDetail('order = Order.objects.get(pk=pk)', ...check));
+    assert.equal(count(r, 'AUTH-003'), 0, check.join(' '));
+  }
+});
+
 const dispatchView = (...body) => ({
   'manage.py': '',
   'app/urls.py': L(
