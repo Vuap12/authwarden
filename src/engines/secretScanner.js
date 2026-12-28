@@ -311,3 +311,4 @@ export function scanSecrets(file, options = {}) {
     return f.secretType !== 'high_entropy_secret' ||
       !findings.some(o => o !== f && o.line === f.line && o.secretType !== 'high_entropy_secret' && o.rawSecret && f.rawSecret.includes(o.rawSecret));
   });
+}
