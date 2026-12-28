@@ -3833,5 +3833,2518 @@
     "result": [
       "ANY /things/ protected"
     ]
+  },
+  {
+    "name": "anonymous check after: cart object add",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    cart = Cart(request)",
+        "    cart.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: helper returns manager",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = get_tags(1)",
+        "    tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: manager .all() var add",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    qs = Post.objects.first().tags",
+        "    qs.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: save on indexed item",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    posts = list(Post.objects.all())",
+        "    posts[0].save()",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: delete on indexed item",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    posts = Post.objects.all()",
+        "    posts[0].delete()",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: chain on next line create",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    (Post.objects",
+        "        .create(title='x'))",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: chain on next line via filter",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    (Post.objects.filter(pk=1)",
+        "        .update(title='x'))",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: list then queryset, update",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    posts = []",
+        "    posts = Post.objects.all()",
+        "    posts.update(title='x')",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: for loop tag_set clear",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    for tags in tag_sets():",
+        "        tags.clear()",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: related manager set()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    post.tags.set([1])",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: tuple assign manager",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags, n = post.tags, 1",
+        "    tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: with as target",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    with open_tags() as tags:",
+        "        tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: walrus manager",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    if (tags := post.tags):",
+        "        tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: plain save",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    post.save()",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: 404 then check",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    if not pk:",
+        "        raise Http404('no')",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "anonymous check after: set add",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    seen = set()",
+        "    seen.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "anonymous check after: tags list, post.tags.add(*tags)",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = []",
+        "    post.tags.add(*tags)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: tags list, post.tags.set(tags)",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = [1]",
+        "    post.tags.set(tags)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: self-attr same name",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    items = []",
+        "    order.items.clear()",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: literal indexed",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = [post.tags][0]",
+        "    tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: ternary literal else",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = [] if pk else post.tags",
+        "    tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: list or manager",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = list() or post.tags",
+        "    tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: list then for target",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = []",
+        "    for tags in tag_sets():",
+        "        tags.clear()",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: list then tuple assign",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = []",
+        "    tags, n = post.tags, 1",
+        "    tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: list then with as",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = []",
+        "    with open_tags() as tags:",
+        "        tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: list then walrus",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = []",
+        "    if (tags := post.tags):",
+        "        tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: list then annotated",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    tags = []",
+        "    tags: object = post.tags",
+        "    tags.add(1)",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: items of list loop",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    posts = [Post()]",
+        "    for p in posts: p.save()",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: 404 with write inside",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    if not pk:",
+        "        raise Http404(Post.objects.create(title='x'))",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: 405 after write",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    post.save()",
+        "    if request.method != 'POST':",
+        "        return HttpResponseNotAllowed(['POST'])",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "anonymous check after: dict update safe",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    data = {}",
+        "    data.update({'a': 1})",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "anonymous check after: one-line 404 safe",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    if not pk: raise Http404",
+        "    if not request.user.is_authenticated:",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "anonymous check after: cart add in reject branch",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.http import Http404, HttpResponseNotAllowed, JsonResponse",
+        "from django.shortcuts import redirect",
+        "from .cart import Cart",
+        "from .models import Post",
+        "",
+        "def v(request, pk=None, post=None, order=None):",
+        "    cart = Cart(request)",
+        "    if not request.user.is_authenticated:",
+        "        cart.add(1)",
+        "        return redirect('login')",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /things/ unprotected"
+    ]
+  },
+  {
+    "name": "dispatch: tags var before super()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .cart import Cart",
+        "from .models import Order",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        tags = self.order.tags",
+        "        tags.add(1)",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "dispatch: cart add before super()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .cart import Cart",
+        "from .models import Order",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        cart = Cart(request)",
+        "        cart.add(1)",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "dispatch: next-line create before super()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .cart import Cart",
+        "from .models import Order",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        (Order.objects",
+        "            .create(note='x'))",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "dispatch: indexed save before super()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .cart import Cart",
+        "from .models import Order",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        orders = list(Order.objects.all())",
+        "        orders[0].save()",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "dispatch: tags list, order.tags.add(*tags) before super()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .cart import Cart",
+        "from .models import Order",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        tags = []",
+        "        self.order.tags.add(*tags)",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "dispatch: plain set before super()",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .cart import Cart",
+        "from .models import Order",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        seen = set()",
+        "        seen.add(1)",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "owner check: no check",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: two-line raise",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner != request.user:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: return 403",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner != request.user:",
+        "            return Response(status=403)",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: only logs, then returns the data",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner != request.user:",
+        "            logger.warning('x')",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: only logs, get()",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user:",
+        "            logger.warning('x')",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: check with and settings",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner != request.user and settings.STRICT:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: and settings, get()",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user and settings.STRICT:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: and not staff",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner != request.user and not request.user.is_staff:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: other object checked",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if other.owner != request.user:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: check before lookup",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        self.check_object_permissions(request, None)",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: data returned before check",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if request.GET:",
+        "            return Response(order.id)",
+        "        self.check_object_permissions(request, order)",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: nested owner order.shop.owner",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.shop.owner != request.user:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: owner_id != user.id",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner_id != request.user.id:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: positive ==",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner == request.user:",
+        "            return Response({'id': order.id})",
+        "        raise PermissionDenied",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ],
+    "known": true
+  },
+  {
+    "name": "owner check: nested owner, get()",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.shop.owner != request.user:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: positive ==, get()",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner == request.user:",
+        "            return Response({'id': order.id})",
+        "        raise PermissionDenied",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ],
+    "known": true
+  },
+  {
+    "name": "owner check: get: or not active",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user or not order.active:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ],
+    "known": true
+  },
+  {
+    "name": "owner check: get: not active or owner",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if not order.active or order.owner != request.user:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: STRICT and owner",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if settings.STRICT and order.owner != request.user:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: get: not staff and owner",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if not request.user.is_staff and order.owner != request.user:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: raise under inner if",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user:",
+        "            if settings.STRICT:",
+        "                raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: get: parenthesised",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if (order.owner != request.user):",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: paren and not staff",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if (order.owner != request.user and not request.user.is_staff):",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: comment then raise",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user:",
+        "            # not yours",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: raise multi-line",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user:",
+        "            raise PermissionDenied(",
+        "                'no'",
+        "            )",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: return multi-line",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user:",
+        "            return Response(",
+        "                {'e': 1},",
+        "                status=403,",
+        "            )",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: 4 logs then raise",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user:",
+        "            logger.info('a')",
+        "            logger.info('b')",
+        "            logger.info('c')",
+        "            logger.info('d')",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: owner.id != user.id",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner.id != request.user.id:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: pk",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner.pk != request.user.pk:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: raise + trailing comment",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user:  # owner: only",
+        "            raise PermissionDenied  # no",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: is not",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner is not request.user:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected"
+    ]
+  },
+  {
+    "name": "owner check: get: else branch returns",
+    "want": "no AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]",
+        ""
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = Order.objects.get(pk=pk)",
+        "        if order.owner != request.user:",
+        "            logger.warning('x')",
+        "        else:",
+        "            return Response({'id': order.id})",
+        "        raise PermissionDenied",
+        ""
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ],
+    "known": true
   }
 ]

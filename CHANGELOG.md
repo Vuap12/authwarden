@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.19.1
 
 ### Fixed
-- Flask: a `url_prefix` given at `register_blueprint()` is applied when the blueprint is declared in the same file or imported under an alias (`from .auth import auth as auth_blueprint`), and it replaces the prefix given to `Blueprint()`, as Flask does. Routes were listed as `/login` instead of `/auth/login`. (Closes #1.)
+- Flask: a `url_prefix` given at `register_blueprint()` is applied when the blueprint is declared in the same file or imported under an alias (`from .auth import auth as auth_blueprint`), and it replaces the prefix given to `Blueprint()`, as Flask does. Routes were listed as `/login` instead of `/auth/login`. (Contributed by blazze-dev in #49, closes #1.)
 - Django: a missed finding. A class-based view whose `dispatch()` writes before it calls `super().dispatch()` was labelled `protected`, although the auth mixins and the DRF permission checks run only after that write. The route is now `unknown` and its finding has LOW confidence. A write that only a signed-in user reaches still counts as protected: inside `if request.user.is_authenticated:`, or after a branch that returns or raises for anonymous callers. (Contributed by ysfce in #46, closes #44.)
+- Django: a missed finding. AUTH-003 now reads `get_object_or_404(Order, pk=pk)`. A view that loads an object this way and never checks who owns it was not reported. An owner field in the lookup (`user=request.user`), `check_object_permissions()` after the lookup, or an owner comparison that raises or returns counts as a check. A branch that only logs does not, and neither does `if settings.STRICT and order.owner != request.user:`. These findings have LOW confidence. (Contributed by Vuap12 in #47, closes #45.)
+- Django: fewer false alarms from AUTH-003 after `Model.objects.get()`. `if order.owner != request.user:` followed by `raise PermissionDenied` or a `return` on the next line is recognised, also with `order.shop.owner`, `owner_id`, brackets, or `and not request.user.is_staff`. Still reported although it is safe: `if order.owner == request.user: return ...` with the `raise` at the end of the view. (Contributed by Vuap12 in #47.)
+- Django: fewer false alarms for a view that checks `request.user` in its body. The check still counts after an exit that can only answer 404 or 405, with `redirect_to_login()`, with `not request.user.is_authenticated or not request.user.is_active`, and after a call on a plain local collection (`seen = set()`, then `seen.add(1)`). (Contributed by Shahbaz Ahmed in #50.)
+- Django: a missed finding. A many-to-many `.set()` before the check (`post.tags.set([1])`) is a write, so the view is not `protected`. (Contributed by Shahbaz Ahmed in #50.)
 
 ## 1.19.0
 

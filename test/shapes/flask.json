@@ -1,0 +1,69 @@
+[
+  {
+    "name": "url_prefix at register_blueprint(), same file",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from flask import Flask, Blueprint",
+        "app = Flask(__name__)",
+        "auth = Blueprint('auth', __name__)",
+        "",
+        "@auth.route('/login', methods=['POST'])",
+        "def login():",
+        "    return 'ok'",
+        "",
+        "app.register_blueprint(auth, url_prefix='/auth')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /auth/login unprotected"
+    ]
+  },
+  {
+    "name": "url_prefix at register_blueprint(), imported under an alias",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        "from flask import Flask",
+        "from .auth import auth as auth_blueprint",
+        "app = Flask(__name__)",
+        "app.register_blueprint(auth_blueprint, url_prefix='/auth')",
+        ""
+      ],
+      "app/auth.py": [
+        "from flask import Blueprint",
+        "auth = Blueprint('auth', __name__)",
+        "",
+        "@auth.route('/login', methods=['POST'])",
+        "def login():",
+        "    return 'ok'",
+        ""
+      ]
+    },
+    "result": [
+      "POST /auth/login unprotected"
+    ]
+  },
+  {
+    "name": "url_prefix at register_blueprint() replaces the one of Blueprint()",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from flask import Flask, Blueprint",
+        "app = Flask(__name__)",
+        "auth = Blueprint('auth', __name__, url_prefix='/old')",
+        "",
+        "@auth.route('/login', methods=['POST'])",
+        "def login():",
+        "    return 'ok'",
+        "",
+        "app.register_blueprint(auth, url_prefix='/auth')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /auth/login unprotected"
+    ]
+  }
+]
