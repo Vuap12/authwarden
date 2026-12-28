@@ -60,7 +60,9 @@ export const SECRET_RULES = [
     type: 'db_uri',
     // ADO.NET form: one lookahead for the user and one lazy run to the password, so each
     // "Server=" start costs linear time (chained lazy segments backtracked polynomially)
-    regex: /\b(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis):\/\/[a-zA-Z0-9_]+:[^@\s/:]+@[a-zA-Z0-9.-]+(?::[0-9]+)?(?:\/[a-zA-Z0-9_.-]*)?|(?:Server|Data Source)\s*=(?=[^"'\r\n]*?(?:User\s*Id|Uid|User)\s*=)[^"'\r\n]*?(?:Password|Pwd)\s*=[^;"'\r\n]+/gi
+    // rediss is Redis over TLS; the user is optional because Redis AUTH against the
+    // default user is written with an empty user and only a password
+    regex: /\b(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|rediss?):\/\/(?:[a-zA-Z0-9_]+)?:[^@\s/:]+@[a-zA-Z0-9.-]+(?::[0-9]+)?(?:\/[a-zA-Z0-9_.-]*)?|(?:Server|Data Source)\s*=(?=[^"'\r\n]*?(?:User\s*Id|Uid|User)\s*=)[^"'\r\n]*?(?:Password|Pwd)\s*=[^;"'\r\n]+/gi
   },
   {
     id: 'SEC-008',
@@ -123,7 +125,7 @@ export function redactSecret(secret) {
 const DEFAULT_DB_PASSWORDS = new Set(['postgres', 'password', 'pass', 'passwd', 'root', 'secret', 'admin', 'example', 'changeme', 'test', 'mysql', 'mongo', 'redis', 'user', 'dev', 'devpassword', 'docker']);
 /** scheme://user:pass@host where the host is local or a bare service name and the password is a stock default. */
 function isLocalDefaultConnection(uri) {
-  const m = String(uri).match(/:\/\/([^:@\s/]+):([^@\s]+)@([a-zA-Z0-9.-]+)/);
+  const m = String(uri).match(/:\/\/([^:@\s/]*):([^@\s]+)@([a-zA-Z0-9.-]+)/);
   if (!m) return false;
   const [, user, pass, host] = m;
   const localHost = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === 'host.docker.internal' || !host.includes('.');
@@ -135,7 +137,7 @@ const PRIVATE_KEY_MARKER = /-----BEGIN\s+(?:[A-Z]+\s+)?PRIVATE\s+KEY(?:\s+BLOCK)
 /** Masks only the password of a connection string so the host stays readable. */
 function maskConnectionString(value) {
   return value
-    .replace(/(:\/\/[^:@\s/]+:)[^@\s]+(@)/, '$1***$2')
+    .replace(/(:\/\/[^:@\s/]*:)[^@\s]+(@)/, '$1***$2')
     // A password may contain spaces (detection allows them), so mask up to the next separator
     .replace(/((?:Password|Pwd)\s*=\s*)[^;"'\r\n]+/gi, '$1***');
 }
@@ -222,7 +224,7 @@ export function scanSecrets(file, options = {}) {
       }
 
       // A connection string whose password is a template placeholder holds no secret
-      if (rule.type === 'db_uri' && /:\/\/[^:@\s]+:(?:\$\{|\$\(|\{\{|%s|<|\$[A-Za-z_])/.test(secretValue)) {
+      if (rule.type === 'db_uri' && /:\/\/[^:@\s]*:(?:\$\{|\$\(|\{\{|%s|<|\$[A-Za-z_])/.test(secretValue)) {
         continue;
       }
 
