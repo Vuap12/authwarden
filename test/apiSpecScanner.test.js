@@ -102,3 +102,37 @@ test('detects unprotected sensitive endpoint in OpenAPI YAML (SPEC-001)', async 
   assert.ok(yamlUnprotected, 'Expected SPEC-001 for YAML unprotected admin route');
   assert.ok(yamlUnprotected.title.includes('POST /api/admin/system/restart'));
 });
+
+test('SPEC-004 loopback exemption does not cover lookalike or userinfo hosts', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'authwarden-spec004-'));
+  const testFile = path.join(tmpDir, 'openapi.yaml');
+  const scan = async (url) => {
+    fs.writeFileSync(testFile, `openapi: 3.0.0\nservers:\n  - url: "${url}"\npaths: {}\n`);
+    const findings = await scanApiSpecs({
+      path: testFile, relative: 'openapi.yaml', ext: '.yaml', name: 'openapi.yaml'
+    }, []);
+    return findings.some(f => f.ruleId === 'SPEC-004');
+  };
+
+  // Remote hosts that merely start with a loopback name/address are still cleartext
+  for (const url of [
+    'http://localhost.evil.com/v1',
+    'http://localhost@evil.com/v1',
+    'http://127.0.0.1.evil.com/v1',
+    'http://127.0.0.1@evil.com/v1'
+  ]) {
+    assert.equal(await scan(url), true, `Expected SPEC-004 for ${url}`);
+  }
+
+  // Genuine loopback servers stay exempt, with or without a port or path
+  for (const url of [
+    'http://localhost:8080/v1',
+    'http://localhost/v1',
+    'http://127.0.0.1:8080/v1',
+    'http://127.0.0.1/v1'
+  ]) {
+    assert.equal(await scan(url), false, `Expected no SPEC-004 for ${url}`);
+  }
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
