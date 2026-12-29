@@ -29,7 +29,10 @@ export async function scanApiSpecs(file, allFiles = [], options = {}) {
 
   // Check 1: Insecure HTTP Server URL (SPEC-004)
   lines.forEach((line, idx) => {
-    if (/(?:url\s*:\s*|["']url["']\s*:\s*)["']http:\/\/(?!localhost|127\.0\.0\.1)/i.test(line)) {
+    // The loopback exemption needs a host boundary after it, or a remote host that merely
+    // starts with the name (localhost.evil.com) or uses it as userinfo (localhost@evil.com)
+    // would be treated as local and skip the cleartext warning.
+    if (/(?:url\s*:\s*|["']url["']\s*:\s*)["']http:\/\/(?!(?:localhost|127\.0\.0\.1)(?=[:/?#\s"'\]]|$))/i.test(line)) {
       findings.push({
         ruleId: 'SPEC-004',
         severity: 'MEDIUM',

@@ -303,7 +303,14 @@ export function scanSecrets(file, options = {}) {
   }
 
   // The generic entropy rule also matches `apiKey: "sk-..."`; a provider rule that already
-  // named the same value on that line says more, so the generic duplicate is dropped
-  return findings.filter(f => f.secretType !== 'high_entropy_secret' ||
-    !findings.some(o => o !== f && o.line === f.line && o.secretType !== 'high_entropy_secret' && o.rawSecret && f.rawSecret.includes(o.rawSecret)));
+  // named the same value on that line says more, so the generic duplicate is dropped.
+  // Anthropic keys (sk-ant-api...) also match the broader OpenAI sk- pattern: keeping that
+  // duplicate would report one key twice, mislabelled, and --verify would send it to OpenAI
+  // and cache the resulting 401 as the Anthropic finding's verdict too.
+  return findings.filter(f => {
+    if (f.secretType === 'openai_key' && findings.some(o => o.secretType === 'anthropic_key' &&
+      o.line === f.line && o.rawSecret && f.rawSecret.includes(o.rawSecret))) return false;
+    return f.secretType !== 'high_entropy_secret' ||
+      !findings.some(o => o !== f && o.line === f.line && o.secretType !== 'high_entropy_secret' && o.rawSecret && f.rawSecret.includes(o.rawSecret));
+  });
 }

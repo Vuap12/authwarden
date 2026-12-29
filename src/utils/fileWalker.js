@@ -59,6 +59,9 @@ function loadGitignoreRules(rootDir) {
 function matchesGitignore(relPath, fileName, isDir, rules) {
   const normRel = relPath.replace(/\\/g, '/');
   for (const rule of rules) {
+    // A leading slash anchors the pattern to the .gitignore's directory (the scan root here):
+    // "/root-only.js" must not also hide src/root-only.js from the scan
+    const anchored = rule.startsWith('/');
     const cleanRule = rule.replace(/^\//, '');
     const isDirOnly = cleanRule.endsWith('/');
     const clean = cleanRule.replace(/\/$/, '');
@@ -69,8 +72,10 @@ function matchesGitignore(relPath, fileName, isDir, rules) {
 
     if (clean.startsWith('*')) {
       const ext = clean.slice(1);
-      if (fileName.endsWith(ext) || normRel.endsWith(ext)) return true;
-    } else if (fileName === clean || normRel === clean || normRel.startsWith(clean + '/')) {
+      if (anchored ? !normRel.includes('/') && normRel.endsWith(ext)
+                   : fileName.endsWith(ext) || normRel.endsWith(ext)) return true;
+    } else if (normRel === clean || normRel.startsWith(clean + '/') ||
+               (!anchored && fileName === clean)) {
       return true;
     }
   }
