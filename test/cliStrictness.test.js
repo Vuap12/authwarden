@@ -46,6 +46,7 @@ test('a single JSON file given as the target is scanned, not read as configurati
 
 test('colour: NO_COLOR wins, FORCE_COLOR=0 disables, other FORCE_COLOR values enable, else the TTY decides', () => {
   assert.equal(colorEnabled({ NO_COLOR: '1', FORCE_COLOR: '1' }, true), false);
+  assert.equal(colorEnabled({ NO_COLOR: '', FORCE_COLOR: '1' }, true), false);
   assert.equal(colorEnabled({ FORCE_COLOR: '0' }, true), false);
   assert.equal(colorEnabled({ FORCE_COLOR: 'false' }, true), false);
   assert.equal(colorEnabled({ FORCE_COLOR: '1' }, false), true);
