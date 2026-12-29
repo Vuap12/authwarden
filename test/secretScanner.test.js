@@ -98,16 +98,16 @@ test('calculates Shannon entropy and detects high-entropy generic secret (SEC-01
 });
 
 test('an Anthropic key is reported once, as Anthropic, not also as an OpenAI key', () => {
-      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-test-anthropic-'));
-      const envFile = path.join(tmpDir, '.env');
-      // Assembled at runtime so this file does not trip the scanner itself
-      const antKey = 'sk-ant-api03-' + 'xY9-'.repeat(21);
-      const openAiKey = 'sk-proj-' + 'aB3dE5fG7hJ9'.repeat(4);
-      fs.writeFileSync(envFile, `ANTHROPIC_KEY=${antKey}\nOPENAI_KEY=${openAiKey}\n`);
-    
-      const findings = scanSecrets({ path: envFile, relative: '.env', name: '.env', ext: '' });
-      assert.deepEqual(findings.map(f => [f.ruleId, f.line]).sort((a, b) => a[1] - b[1]),
-        [['SEC-009', 1], ['SEC-003', 2]]);
-    
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-test-anthropic-'));
+  const envFile = path.join(tmpDir, '.env');
+  // Assembled at runtime so this file does not trip the scanner itself
+  const antKey = 'sk-ant-api03-' + 'xY9-'.repeat(21);
+  const openAiKey = 'sk-proj-' + 'aB3dE5fG7hJ9'.repeat(4);
+  fs.writeFileSync(envFile, `ANTHROPIC_KEY=${antKey}\nOPENAI_KEY=${openAiKey}\n`);
+
+  const findings = scanSecrets({ path: envFile, relative: '.env', name: '.env', ext: '' });
+  assert.deepEqual(findings.map(f => [f.ruleId, f.line]).sort((a, b) => a[1] - b[1]),
+    [['SEC-009', 1], ['SEC-003', 2]]);
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
