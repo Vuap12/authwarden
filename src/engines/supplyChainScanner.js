@@ -60,7 +60,8 @@ export function scanSupplyChain(file) {
   }
 
   // 2. Check git dependencies without immutable SHA
-  const depSections = ['dependencies', 'devDependencies', 'peerDependencies'];
+  // optionalDependencies are installed too (only their failure is tolerated), so they count
+  const depSections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
   for (const section of depSections) {
     const deps = pkg[section];
     if (deps && typeof deps === 'object') {
