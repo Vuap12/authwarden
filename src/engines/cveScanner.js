@@ -41,14 +41,23 @@ function versionTokens(version) {
     .filter(t => t !== '' && !RELEASE_QUALIFIERS.has(t.toLowerCase()));
 }
 
+/** Index of the first pre-release token (after the first '-'), or Infinity when there is none. */
+function prereleaseStart(version) {
+  const text = String(version).trim().replace(/^v/i, '').split('+')[0];
+  const dash = text.indexOf('-');
+  return dash === -1 ? Infinity : versionTokens(text.slice(0, dash)).length;
+}
+
 /** Negative when a < b, 0 when equal, positive when a > b. Pre-releases sort before their release. */
 export function compareVersions(a, b) {
   const ta = versionTokens(a);
   const tb = versionTokens(b);
+  const preA = prereleaseStart(a);
+  const preB = prereleaseStart(b);
   for (let i = 0; i < Math.max(ta.length, tb.length); i++) {
     const x = ta[i];
     const y = tb[i];
-    if (x === y) continue;
+    if (x !== undefined && y !== undefined && x.toLowerCase() === y.toLowerCase()) continue;
     const xn = x !== undefined && /^\d+$/.test(x);
     const yn = y !== undefined && /^\d+$/.test(y);
     // "2.0" == "2.0.0"; "4.0" < "4.0.0.1"; "5.0.0" > "5.0.0-beta"; "2.0.post1" > "2.0"
@@ -65,8 +74,12 @@ export function compareVersions(a, b) {
       if (Number(x) !== Number(y)) return Number(x) - Number(y);
       continue;
     }
-    if (xn) return 1; // numeric outranks a pre-release tag
-    if (yn) return -1;
+    // In the core a numeric segment outranks a pre-release tag ("4.0.0.1" > "4.0.0-beta"), but
+    // inside the pre-release itself a numeric identifier sorts before an alphanumeric one
+    // (semver §11: "1.0.0-alpha.1" < "1.0.0-alpha.beta", "1.0.0-1" < "1.0.0-alpha").
+    const bothPrerelease = i >= preA && i >= preB;
+    if (xn) return bothPrerelease ? -1 : 1;
+    if (yn) return bothPrerelease ? 1 : -1;
     return x.toLowerCase() < y.toLowerCase() ? -1 : 1;
   }
   return 0;
